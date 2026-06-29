@@ -31,9 +31,13 @@ const visible = computed(() => props.selectedCount > 0)
 
 <style scoped>
 .batch-bar {
-  border-top: 1px solid #2a2a3e; padding: 8px 10px;
-  display: flex; flex-direction: column; gap: 4px; background: #1a1a2e;
+  border-top: 1px solid var(--el-border-color-light);
+  padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--el-bg-color);
 }
-.batch-label { color: #4fc3f7; font-size: 10px; font-weight: 600; }
+.batch-label {
+  color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); font-weight: 600;
+}
 .batch-buttons { display: flex; gap: 4px; }
 </style>

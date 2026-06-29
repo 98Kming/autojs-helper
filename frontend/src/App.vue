@@ -13,7 +13,11 @@ import WorkArea from './components/WorkArea.vue'
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body, #app { height: 100%; overflow: hidden; }
-body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background: #12121a; color: #e0e0e0; }
+body {
+  font-family: -apple-system, 'Microsoft YaHei', sans-serif;
+  background: var(--el-bg-color-page);
+  color: var(--el-text-color-primary);
+}
 </style>
 
 <style scoped>

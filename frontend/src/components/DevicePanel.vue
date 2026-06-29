@@ -84,7 +84,7 @@ function handleAdd() {
     <div v-if="collapsed" class="collapsed-icons">
       <span
         v-for="dev in devices" :key="dev.id" class="icon-dot"
-        :style="{ color: dev.status === 'online' ? '#4caf50' : dev.status === 'reconnecting' ? '#ff9800' : '#f44336' }"
+        :class="`text-${dev.status === 'online' ? 'success' : dev.status === 'reconnecting' ? 'warning' : 'danger'}`"
         @mouseenter="onMouseEnter(dev, $event)"
         @mousemove="onMouseMove"
         @mouseleave="onMouseLeave"
@@ -126,25 +126,49 @@ function handleAdd() {
 
 <style scoped>
 .device-panel {
-  width: 220px; background: #1a1a2e; display: flex; flex-direction: column;
-  height: 100%; position: relative; flex-shrink: 0; transition: width 0.2s;
+  width: 220px; background: var(--el-bg-color);
+  display: flex; flex-direction: column;
+  height: 100%; position: relative; flex-shrink: 0;
+  transition: width var(--el-transition-duration);
 }
 .device-panel.collapsed { width: 40px; }
 .panel-header {
   padding: 10px 12px; display: flex; justify-content: space-between;
-  align-items: center; border-bottom: 1px solid #2a2a3e;
+  align-items: center; border-bottom: 1px solid var(--el-border-color-light);
 }
-.panel-title { font-weight: 600; color: #e0e0e0; font-size: 12px; }
+.panel-title {
+  font-weight: 600; color: var(--el-text-color-primary);
+  font-size: var(--el-font-size-base);
+}
 .panel-hdr-actions { display: flex; gap: 4px; align-items: center; }
-.device-list { flex: 1; padding: 6px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.empty-hint { color: #555; font-size: 11px; text-align: center; padding: 20px 0; }
-.collapsed-icons { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 8px; }
+.device-list {
+  flex: 1; padding: 6px; display: flex; flex-direction: column;
+  gap: 2px; overflow-y: auto;
+}
+.empty-hint {
+  color: var(--el-text-color-placeholder); font-size: var(--el-font-size-extra-small);
+  text-align: center; padding: 20px 0;
+}
+.collapsed-icons {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; padding-top: 8px;
+}
 .icon-dot { font-size: 14px; cursor: pointer; }
+.text-success { color: var(--el-color-success); }
+.text-warning { color: var(--el-color-warning); }
+.text-danger  { color: var(--el-color-danger); }
+
 .collapse-toggle {
   position: absolute; right: -14px; top: 50%; transform: translateY(-50%);
-  width: 18px; height: 36px; background: #333; border: 1px solid #555;
-  border-radius: 0 4px 4px 0; cursor: pointer; color: #aaa; font-size: 9px;
+  width: 18px; height: 36px;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color);
+  border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
+  cursor: pointer; color: var(--el-text-color-secondary);
+  font-size: 9px;
   display: flex; align-items: center; justify-content: center; z-index: 5;
 }
+.collapse-toggle:hover { background: var(--el-fill-color); }
+
 .hover-wrapper { position: fixed; z-index: 9999; pointer-events: auto; }
 </style>

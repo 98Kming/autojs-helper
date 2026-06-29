@@ -20,16 +20,18 @@ function formatDuration(seconds: number | null): string {
 </script>
 
 <template>
-  <div class="detail-card">
-    <div class="detail-title">📱 设备详情</div>
+  <el-card shadow="always" class="detail-card">
+    <template #header>
+      <span class="detail-title">📱 设备详情</span>
+    </template>
     <div class="detail-name">{{ device.name }}</div>
     <div class="detail-fields">
       <div>IP：{{ device.ip }}:{{ device.port }}</div>
       <div v-if="device.status === 'online'">
-        延迟：<span style="color:#4caf50">{{ device.latency }}ms</span>
+        延迟：<span class="text-success">{{ device.latency }}ms</span>
       </div>
       <div v-if="device.status === 'reconnecting'">
-        状态：<span style="color:#ff9800">重连中 ({{ device.reconnectRetry }}/{{ device.reconnectMax }})</span>
+        状态：<span class="text-warning">重连中 ({{ device.reconnectRetry }}/{{ device.reconnectMax }})</span>
       </div>
       <div v-if="device.resolution">分辨率：{{ device.resolution }}</div>
       <div v-if="device.autojsVersion">AutoJS：v{{ device.autojsVersion }}</div>
@@ -56,19 +58,24 @@ function formatDuration(seconds: number | null): string {
       >取消重连</el-button>
       <el-button size="small" @click="emit('remove', device.id)">移除</el-button>
     </div>
-  </div>
+  </el-card>
 </template>
 
 <style scoped>
 .detail-card {
-  background: #232340; border: 1px solid #4fc3f7;
-  border-radius: 6px; padding: 12px 14px;
-  font-size: 12px; color: #ccc;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.4); min-width: 200px;
+  min-width: 210px;
   pointer-events: auto;
 }
-.detail-title { color: #4fc3f7; font-size: 10px; margin-bottom: 6px; }
-.detail-name { color: #fff; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
-.detail-fields { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #aaa; }
-.detail-actions { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.detail-title { color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); }
+.detail-name {
+  color: var(--el-text-color-primary); font-weight: 600;
+  font-size: var(--el-font-size-base); margin-bottom: 8px;
+}
+.detail-fields {
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: var(--el-font-size-extra-small); color: var(--el-text-color-regular);
+}
+.detail-actions { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.text-success { color: var(--el-color-success); }
+.text-warning { color: var(--el-color-warning); }
 </style>

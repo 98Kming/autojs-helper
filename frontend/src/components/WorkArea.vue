@@ -4,8 +4,8 @@
 
 <style scoped>
 .work-area {
-  flex: 1; background: #1e1e2e;
+  flex: 1; background: var(--el-bg-color-page);
   display: flex; align-items: center; justify-content: center;
-  color: #444; font-size: 14px;
+  color: var(--el-text-color-disabled); font-size: var(--el-font-size-base);
 }
 </style>

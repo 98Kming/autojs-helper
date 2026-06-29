@@ -11,11 +11,11 @@ const emit = defineEmits<{
   toggleSelect: [deviceId: string]
 }>()
 
-const statusColor = computed(() => {
+const statusType = computed(() => {
   switch (props.device.status) {
-    case 'online': return '#4caf50'
-    case 'offline': return '#f44336'
-    case 'reconnecting': return '#ff9800'
+    case 'online': return 'success'
+    case 'offline': return 'danger'
+    case 'reconnecting': return 'warning'
   }
 })
 
@@ -31,7 +31,7 @@ const statusText = computed(() => {
 <template>
   <div
     class="dev-item"
-    :class="[device.status, { selected }]"
+    :class="[`status-${device.status}`, { selected }]"
   >
     <el-checkbox
       :model-value="selected"
@@ -43,8 +43,8 @@ const statusText = computed(() => {
       <span class="dev-ip">{{ device.ip }}:{{ device.port }}</span>
     </div>
     <div class="dev-meta">
-      <span class="dev-status" :style="{ color: statusColor }">{{ statusText }}</span>
-      <span v-if="device.isActive" class="active-badge">活跃</span>
+      <span class="dev-status" :class="`text-${statusType}`">{{ statusText }}</span>
+      <el-tag v-if="device.isActive" size="small" type="primary" effect="dark">活跃</el-tag>
     </div>
   </div>
 </template>
@@ -52,20 +52,29 @@ const statusText = computed(() => {
 <style scoped>
 .dev-item {
   display: flex; align-items: center; gap: 6px;
-  padding: 7px 8px; border-radius: 4px; font-size: 12px;
-  border-left: 3px solid transparent; transition: background 0.15s;
+  padding: 7px 8px; border-radius: var(--el-border-radius-base);
+  font-size: var(--el-font-size-extra-small);
+  border-left: 3px solid transparent;
+  transition: background var(--el-transition-duration-fast);
 }
-.dev-item:hover { background: #253548; }
-.dev-item.online { background: #1e2a3a; border-left-color: #4caf50; }
-.dev-item.offline { background: #1f1a1a; border-left-color: #f44336; opacity: 0.6; }
-.dev-item.reconnecting { background: #1f1e1a; border-left-color: #ff9800; opacity: 0.85; }
-.dev-item.selected { outline: 1px solid #4fc3f7; }
+.dev-item:hover { background: var(--el-fill-color-light); }
+
+.dev-item.status-online  { background: var(--el-color-success-light-9); border-left-color: var(--el-color-success); }
+.dev-item.status-offline { background: var(--el-color-danger-light-9);  border-left-color: var(--el-color-danger);  opacity: 0.65; }
+.dev-item.status-offline:hover { opacity: 0.9; }
+.dev-item.status-reconnecting { background: var(--el-color-warning-light-9); border-left-color: var(--el-color-warning); opacity: 0.85; }
+
+.dev-item.selected { outline: 2px solid var(--el-color-primary); outline-offset: -1px; }
+
 .dev-info { flex: 1; min-width: 0; }
-.dev-name { color: #e0e0e0; font-weight: 500; display: block;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dev-ip { font-size: 9px; color: #777; }
-.dev-meta { text-align: right; flex-shrink: 0; }
-.dev-status { font-size: 9px; }
-.active-badge { font-size: 7px; color: #4fc3f7; background: #1a3040;
-  padding: 1px 4px; border-radius: 2px; display: inline-block; margin-left: 3px; }
+.dev-name {
+  color: var(--el-text-color-primary); font-weight: 500; display: block;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dev-ip { font-size: 10px; color: var(--el-text-color-secondary); }
+.dev-meta { text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.dev-status { font-size: 10px; line-height: 1; }
+.text-success { color: var(--el-color-success); }
+.text-danger  { color: var(--el-color-danger); }
+.text-warning { color: var(--el-color-warning); }
 </style>
