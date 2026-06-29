@@ -119,7 +119,7 @@ export function useDevices() {
   return {
     devices, selectedIds,
     onlineCount, hasSelection,
-    addDevice, setActive, removeDevice, updateDevice,
+    addDevice, setActive, updateStatus, removeDevice, updateDevice,
     connectDevice, disconnectDevice,
     toggleSelect, selectAll, clearSelection,
     batchConnect, batchDisconnect, batchRemove,
