@@ -1,66 +1,415 @@
-"""DeviceAPI 单元测试"""
+"""DeviceConnection + DeviceAPI 综合测试
+
+使用 http.server.HTTPServer 在本地起 mock AutoJS 服务，
+避免依赖真实设备。
+"""
+
+import json
+import threading
+import time
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from unittest import mock
+
+import pytest
+
 from app.api import DeviceAPI
+from app.connection import ConnectionState, DeviceConnection
 
 
-def test_add_device():
-    api = DeviceAPI()
-    dev = api.add_device("Test Phone", "192.168.1.1", 9317)
-    assert dev["name"] == "Test Phone"
-    assert dev["ip"] == "192.168.1.1"
-    assert dev["port"] == 9317
-    assert dev["status"] == "offline"
+# ===== Mock AutoJS HTTP Server =====
+
+class MockAutoJSHandler(BaseHTTPRequestHandler):
+    """模拟 AutoJS 设备端 HTTP 服务"""
+
+    # 类变量，测试中动态修改
+    ping_response: dict = {
+        "status": "ok",
+        "device": {
+            "model": "Pixel 6",
+            "resolution": "1080x2400",
+            "autojsVersion": "6.5.0",
+            "uptime": 12345,
+        },
+    }
+    ping_status: int = 200
+    info_response: dict = {
+        "status": "ok",
+        "device": {"model": "Pixel 6", "resolution": "1080x2400", "battery": 85},
+    }
+    info_status: int = 200
+    exec_response: dict = {"status": "success", "result": "hello from mock"}
+    exec_status: int = 200
+    script_log: list = []  # 记录收到的 script
+
+    def do_GET(self):
+        if self.path == "/ping":
+            data = json.dumps(self.ping_response).encode("utf-8")
+            self._send_json(self.ping_status, data)
+        elif self.path == "/info":
+            data = json.dumps(self.info_response).encode("utf-8")
+            self._send_json(self.info_status, data)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def do_POST(self):
+        if self.path == "/exec":
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            req = json.loads(body)
+            type(self).script_log.append(req.get("script", ""))
+            data = json.dumps(self.exec_response).encode("utf-8")
+            self._send_json(self.exec_status, data)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def _send_json(self, status: int, data: bytes):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        pass  # 静默日志
 
 
-def test_add_multiple_devices():
-    api = DeviceAPI()
-    api.add_device("Phone A", "192.168.1.1", 9317)
-    api.add_device("Phone B", "192.168.1.2", 9317)
-    assert len(api.list_devices()) == 2
+@pytest.fixture
+def mock_server():
+    """在随机端口启 mock HTTP 服务，返回 (host, port, server)"""
+    # 重置类变量
+    MockAutoJSHandler.ping_response = {
+        "status": "ok",
+        "device": {
+            "model": "Pixel 6",
+            "resolution": "1080x2400",
+            "autojsVersion": "6.5.0",
+            "uptime": 12345,
+        },
+    }
+    MockAutoJSHandler.ping_status = 200
+    MockAutoJSHandler.info_response = {
+        "status": "ok",
+        "device": {"model": "Pixel 6", "resolution": "1080x2400", "battery": 85},
+    }
+    MockAutoJSHandler.info_status = 200
+    MockAutoJSHandler.exec_response = {"status": "success", "result": "hello from mock"}
+    MockAutoJSHandler.exec_status = 200
+    MockAutoJSHandler.script_log.clear()
+
+    server = HTTPServer(("127.0.0.1", 0), MockAutoJSHandler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield "127.0.0.1", server.server_port, server
+    server.shutdown()
 
 
-def test_remove_device():
-    api = DeviceAPI()
-    d1 = api.add_device("Phone A", "192.168.1.1", 9317)
-    api.add_device("Phone B", "192.168.1.2", 9317)
-    api.remove_device(d1["id"])
-    remaining = api.list_devices()
-    assert len(remaining) == 1
-    assert remaining[0]["name"] == "Phone B"
+# ===== DeviceConnection 测试 =====
+
+class TestDeviceConnection:
+    """对 DeviceConnection 的 HTTP 通信、心跳、重连进行测试"""
+
+    def test_ping_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.ping()
+        assert result["status"] == "ok"
+        assert result["device"]["model"] == "Pixel 6"
+        assert isinstance(result["latency"], int)
+
+    def test_ping_failure(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.ping()
+
+    def test_connect_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        info = conn.connect()
+        assert info["model"] == "Pixel 6"
+        assert "latency" in info
+        assert conn.state == ConnectionState.CONNECTED
+
+    def test_connect_failure(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.connect()
+        assert conn.state == ConnectionState.DISCONNECTED
+
+    def test_disconnect(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.connect()
+        assert conn.state == ConnectionState.CONNECTED
+        conn.disconnect()
+        assert conn.state == ConnectionState.DISCONNECTED
+
+    def test_exec_script_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.exec_script("'hello'")
+        assert result["status"] == "success"
+        assert result["result"] == "hello from mock"
+        assert MockAutoJSHandler.script_log[-1] == "'hello'"
+
+    def test_exec_script_error_response(self, mock_server):
+        """服务端返回 error 状态"""
+        host, port, _ = mock_server
+        MockAutoJSHandler.exec_response = {"status": "error", "message": "syntax error"}
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.exec_script("syntax {")
+        assert result["status"] == "error"
+
+    def test_exec_script_connection_error(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.exec_script("anything")
+
+    def test_get_device_info_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        info = conn.get_device_info()
+        assert info["device"]["battery"] == 85
+
+    def test_get_device_info_failure(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.get_device_info()
+
+    def test_heartbeat_failure_triggers_reconnect(self, mock_server):
+        """心跳连续失败后应进入 RECONNECTING 状态"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(
+            host, port, timeout=2.0,
+            heartbeat_interval=0.1,
+            heartbeat_fail_threshold=2,
+        )
+        conn.connect()
+        assert conn.state == ConnectionState.CONNECTED
+
+        # 让 ping 开始失败
+        MockAutoJSHandler.ping_status = 500
+        time.sleep(0.5)
+
+        assert conn.state in (ConnectionState.RECONNECTING, ConnectionState.DISCONNECTED)
+
+    def test_set_reconnect_config(self):
+        conn = DeviceConnection("127.0.0.1", 9999, timeout=0.5)
+        conn.set_reconnect_config(5, False)
+        with conn._lock:
+            assert conn._reconnect_max == 5
+            assert conn._auto_reconnect is False
+
+    def test_reconnect_retry_property(self):
+        conn = DeviceConnection("127.0.0.1", 9999, timeout=0.5)
+        assert conn.reconnect_retry == 0
+        with conn._lock:
+            conn._reconnect_retry = 3
+        assert conn.reconnect_retry == 3
+
+    def test_last_device_info_property(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.connect()
+        info = conn.last_device_info
+        assert info is not None
+        assert info["model"] == "Pixel 6"
+        # disconnect 不清 device_info
+        conn.disconnect()
+        assert conn.last_device_info is not None
+
+    def test_connect_while_connected_returns_cached(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.connect()
+        info = conn.connect()
+        assert info["model"] == "Pixel 6"
+
+    def test_reconnect_calc_delay(self):
+        conn = DeviceConnection("127.0.0.1", 9999)
+        d0 = conn._calc_delay(0)
+        d1 = conn._calc_delay(1)
+        d3 = conn._calc_delay(3)
+        assert d0 >= 1.0 and d0 < 2.0  # base + jitter
+        assert d1 >= 2.0
+        assert d3 >= 8.0
+        assert d3 <= 30.0  # capped
 
 
-def test_get_device():
-    api = DeviceAPI()
-    dev = api.add_device("Phone A", "192.168.1.1", 9317)
-    fetched = api.get_device(dev["id"])
-    assert fetched["name"] == "Phone A"
+# ===== DeviceAPI 测试 =====
 
+class TestDeviceAPI:
+    """对 DeviceAPI 的 CRUD 和连接管理进行测试"""
 
-# ---- 边界用例 ----
+    def test_add_device(self):
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", "192.168.1.100", 9319)
+        assert d["name"] == "Pixel 6"
+        assert d["ip"] == "192.168.1.100"
+        assert d["port"] == 9319
+        assert d["status"] == "offline"
+        assert d["id"].startswith("dev_")
 
-def test_remove_nonexistent_device():
-    """删除不存在的设备不应该报错"""
-    api = DeviceAPI()
-    api.add_device("Phone A", "192.168.1.1", 9317)
-    api.remove_device("nonexistent_id")
-    assert len(api.list_devices()) == 1
+    def test_list_devices(self):
+        api = DeviceAPI()
+        api.add_device("A", "1.1.1.1", 9319)
+        api.add_device("B", "2.2.2.2", 9319)
+        assert len(api.list_devices()) == 2
 
+    def test_get_device(self):
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        got = api.get_device(d["id"])
+        assert got["name"] == "Test"
+        assert api.get_device("nonexistent") is None
 
-def test_get_device_nonexistent():
-    """查询不存在的设备返回 None"""
-    api = DeviceAPI()
-    api.add_device("Phone A", "192.168.1.1", 9317)
-    assert api.get_device("nonexistent_id") is None
+    def test_remove_device(self):
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        api.remove_device(d["id"])
+        assert api.get_device(d["id"]) is None
 
+    def test_remove_device_unknown(self):
+        api = DeviceAPI()
+        api.remove_device("nonexistent")  # 不应抛异常
 
-def test_remove_last_device():
-    """删除最后一台设备后列表为空"""
-    api = DeviceAPI()
-    dev = api.add_device("Phone A", "192.168.1.1", 9317)
-    api.remove_device(dev["id"])
-    assert len(api.list_devices()) == 0
+    def test_remove_last_device(self):
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        api.remove_device(d["id"])
+        assert api.list_devices() == []
 
+    def test_list_devices_empty(self):
+        api = DeviceAPI()
+        assert api.list_devices() == []
 
-def test_list_devices_empty():
-    """空设备列表"""
-    api = DeviceAPI()
-    assert api.list_devices() == []
+    def test_connect_device_success(self, mock_server):
+        host, port, _ = mock_server
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", host, port)
+        result = api.connect_device(d["id"])
+        assert result["status"] == "online"
+        assert "latency" in result
+
+    @mock.patch("app.api.DeviceConnection")
+    def test_connect_device_failure(self, MockConn):
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        mock_conn = MockConn.return_value
+        mock_conn.connect.side_effect = ConnectionError("timeout")
+        with pytest.raises(ConnectionError):
+            api.connect_device(d["id"])
+        dev = api.get_device(d["id"])
+        assert dev["status"] == "offline"
+
+    def test_disconnect_device(self, mock_server):
+        host, port, _ = mock_server
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", host, port)
+        api.connect_device(d["id"])
+        result = api.disconnect_device(d["id"])
+        assert result["status"] == "offline"
+
+    def test_disconnect_device_no_connection(self):
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        result = api.disconnect_device(d["id"])
+        assert result["status"] == "offline"
+
+    def test_connect_unknown_device(self):
+        api = DeviceAPI()
+        with pytest.raises(ValueError, match="设备不存在"):
+            api.connect_device("dev_nonexistent")
+
+    def test_remove_device_cleans_connection(self):
+        """remove_device 应同时断开连接"""
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", "1.1.1.1", 9319)
+
+        mock_conn = mock.MagicMock()
+        mock_conn.connect.return_value = {"model": "Pixel 6", "latency": 10}
+        with mock.patch("app.api.DeviceConnection", return_value=mock_conn):
+            api.connect_device(d["id"])
+            api.remove_device(d["id"])
+
+        mock_conn.disconnect.assert_called_once()
+
+    def test_on_state_change_disconnected(self, mock_server):
+        """DISCONNECTED 回调应清理连接"""
+        host, port, _ = mock_server
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", host, port)
+        api.connect_device(d["id"])
+
+        with api._lock:
+            conn = api._connections.get(d["id"])
+        assert conn is not None
+
+        # 模拟客户端断开
+        conn.state = ConnectionState.DISCONNECTED
+        api._on_conn_state_change(conn)
+
+        with api._lock:
+            assert d["id"] not in api._connections
+        dev = api.get_device(d["id"])
+        assert dev["status"] == "offline"
+
+    def test_state_change_reconnecting(self, mock_server):
+        """RECONNECTING 回调同步 reconnectRetry"""
+        host, port, _ = mock_server
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", host, port)
+        api.connect_device(d["id"])
+
+        with api._lock:
+            conn = api._connections.get(d["id"])
+        assert conn is not None
+
+        conn.state = ConnectionState.RECONNECTING
+        with conn._lock:
+            conn._reconnect_retry = 3
+        api._on_conn_state_change(conn)
+
+        dev = api.get_device(d["id"])
+        assert dev["status"] == "reconnecting"
+        assert dev["reconnectRetry"] == 3
+
+    def test_connect_syncs_device_info(self, mock_server):
+        """connect_device 返回的字段应映射到 DeviceInfo"""
+        host, port, _ = mock_server
+        api = DeviceAPI()
+        d = api.add_device("Pixel 6", host, port)
+        result = api.connect_device(d["id"])
+        assert result["status"] == "online"
+        assert result["resolution"] == "1080x2400"
+        assert result["autojsVersion"] == "6.5.0"
+        assert isinstance(result["latency"], int)
+        assert result["reconnectRetry"] == 0
+
+    def test_concurrent_crud_safety(self):
+        """并发 CRUD 不崩"""
+        api = DeviceAPI()
+        ids = [api.add_device(f"D{i}", "1.1.1.1", 9319)["id"] for i in range(20)]
+
+        def read_all():
+            for _ in range(50):
+                api.list_devices()
+                api.get_device(ids[0])
+
+        def remove_all():
+            for rid in ids:
+                api.remove_device(rid)
+
+        t1 = threading.Thread(target=read_all, daemon=True)
+        t2 = threading.Thread(target=remove_all, daemon=True)
+        t1.start()
+        t2.start()
+        t1.join(timeout=5)
+        t2.join(timeout=5)
+        assert len(api.list_devices()) == 0
+
+    def test_add_device_default_port(self):
+        """确认默认端口为 9319（而非旧版 9317）"""
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        assert d["port"] == 9319

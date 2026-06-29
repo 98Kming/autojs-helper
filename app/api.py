@@ -1,8 +1,11 @@
 """暴露给前端 JS 的 Python 设备管理 API"""
 
+import threading
+import uuid
 from dataclasses import dataclass
 from typing import Optional
-import uuid
+
+from app.connection import ConnectionState, DeviceConnection
 
 
 @dataclass
@@ -42,23 +45,123 @@ class DeviceAPI:
 
     def __init__(self):
         self._devices: dict[str, DeviceInfo] = {}
+        self._connections: dict[str, DeviceConnection] = {}
+        self._lock = threading.RLock()
+
+    # ---- CRUD ----
 
     def add_device(self, name: str, ip: str, port: int) -> dict:
-        dev = DeviceInfo(
-            id=f"dev_{uuid.uuid4().hex[:12]}",
-            name=name, ip=ip, port=port,
-        )
-        self._devices[dev.id] = dev
-        return dev.to_dict()
+        with self._lock:
+            dev = DeviceInfo(
+                id=f"dev_{uuid.uuid4().hex[:12]}",
+                name=name, ip=ip, port=port,
+            )
+            self._devices[dev.id] = dev
+            return dev.to_dict()
 
     def remove_device(self, device_id: str) -> None:
-        if device_id not in self._devices:
-            return
-        del self._devices[device_id]
+        conn = None
+        with self._lock:
+            if device_id not in self._devices:
+                return
+            conn = self._connections.pop(device_id, None)
+            del self._devices[device_id]
+        if conn:
+            conn.disconnect()
 
     def list_devices(self) -> list[dict]:
-        return [d.to_dict() for d in self._devices.values()]
+        with self._lock:
+            return [d.to_dict() for d in self._devices.values()]
 
     def get_device(self, device_id: str) -> Optional[dict]:
-        dev = self._devices.get(device_id)
-        return dev.to_dict() if dev else None
+        with self._lock:
+            dev = self._devices.get(device_id)
+            return dev.to_dict() if dev else None
+
+    # ---- 连接管理 ----
+
+    def connect_device(self, device_id: str) -> dict:
+        """发起 HTTP 连接，同步阻塞直到成功或失败；HTTP 期间不持有锁"""
+        with self._lock:
+            dev = self._devices.get(device_id)
+            if not dev:
+                raise ValueError(f"设备不存在: {device_id}")
+
+            conn = self._connections.get(device_id)
+            if not conn:
+                conn = DeviceConnection(
+                    ip=dev.ip, port=dev.port,
+                    timeout=5.0,
+                    heartbeat_interval=30.0,
+                    on_state_change=self._on_conn_state_change,
+                )
+                conn.set_reconnect_config(dev.reconnect_max, dev.auto_reconnect)
+                self._connections[device_id] = conn
+
+            dev.status = "reconnecting"
+
+        try:
+            info = conn.connect()
+            with self._lock:
+                dev.status = "online"
+                dev.latency = info.get("latency")
+                dev.resolution = info.get("resolution")
+                dev.autojs_version = info.get("autojsVersion")
+                dev.online_duration = info.get("uptime")
+                dev.reconnect_retry = 0
+            return dev.to_dict()
+        except ConnectionError:
+            with self._lock:
+                dev.status = "offline"
+                dev.latency = None
+                self._connections.pop(device_id, None)
+            raise
+
+    def disconnect_device(self, device_id: str) -> dict:
+        """主动断开连接"""
+        conn = None
+        with self._lock:
+            dev = self._devices.get(device_id)
+            conn = self._connections.pop(device_id, None)
+            if dev:
+                dev.status = "offline"
+                dev.latency = None
+                dev.online_duration = None
+        if conn:
+            conn.disconnect()
+        return dev.to_dict() if dev else {}
+
+    # ---- 内部回调 ----
+
+    def _on_conn_state_change(self, conn: DeviceConnection) -> None:
+        """心跳/重连线程回调，更新 DeviceInfo 状态"""
+        with self._lock:
+            device_id = None
+            for did, c in self._connections.items():
+                if c is conn:
+                    device_id = did
+                    break
+            if not device_id:
+                return
+
+            dev = self._devices.get(device_id)
+            if not dev:
+                return
+
+            if conn.state == ConnectionState.CONNECTED:
+                dev.status = "online"
+                dev.reconnect_retry = 0
+                info = conn.last_device_info
+                if info:
+                    dev.latency = info.get("latency")
+                    dev.resolution = info.get("resolution")
+                    dev.autojs_version = info.get("autojsVersion")
+                    dev.online_duration = info.get("uptime")
+            elif conn.state == ConnectionState.RECONNECTING:
+                dev.status = "reconnecting"
+                dev.reconnect_retry = conn.reconnect_retry
+            elif conn.state == ConnectionState.DISCONNECTED:
+                dev.status = "offline"
+                dev.latency = None
+                dev.online_duration = None
+                self._connections.pop(device_id, None)

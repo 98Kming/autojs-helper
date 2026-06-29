@@ -5,7 +5,11 @@ function generateId(): string {
   return `dev_${crypto.randomUUID().slice(0, 12)}`
 }
 
-/** 并发限制执行器：最多同时执行 limit 个异步任务 */
+function isPywebviewAvailable(): boolean {
+  return typeof window !== 'undefined' && window.pywebview?.api !== undefined
+}
+
+/** 并发限制执行器 */
 async function withConcurrencyLimit<T>(
   items: T[],
   fn: (item: T) => Promise<void>,
@@ -24,6 +28,7 @@ async function withConcurrencyLimit<T>(
 export function useDevices() {
   const devices = ref<DeviceInfo[]>([])
   const selectedIds = ref<Set<string>>(new Set())
+  let _pollTimer: ReturnType<typeof setInterval> | null = null
 
   const onlineCount = computed(() =>
     devices.value.filter(d => d.status === 'online').length
@@ -47,6 +52,38 @@ export function useDevices() {
     }
     devices.value.push(device)
     return device
+  }
+
+  async function syncAddDevice(form: DeviceForm): Promise<string | undefined> {
+    const api = window.pywebview?.api
+    if (api) {
+      try {
+        const remote = await api.add_device(form.name, form.ip, form.port) as Record<string, unknown>
+        const deviceId = remote.id as string
+        const device: DeviceInfo = {
+          id: deviceId,
+          name: form.name,
+          ip: form.ip,
+          port: form.port,
+          status: 'offline',
+          latency: null,
+          resolution: null,
+          autojsVersion: null,
+          onlineDuration: null,
+          reconnectRetry: 0,
+          reconnectMax: 10,
+          autoReconnect: true,
+        }
+        devices.value.push(device)
+        return deviceId
+      } catch {
+        // 后端添加失败，降级为本地添加
+        addDevice(form)
+        return undefined
+      }
+    }
+    addDevice(form)
+    return undefined
   }
 
   function updateStatus(deviceId: string, status: DeviceStatus) {
@@ -78,27 +115,43 @@ export function useDevices() {
     selectedIds.value = new Set()
   }
 
-  // ---- 单个连接/断开 ----
+  // ---- 连接/断开 ----
   async function connectDevice(deviceId: string) {
     updateStatus(deviceId, 'reconnecting')
     try {
-      // TODO: 实际 WebSocket 连接逻辑后续实现（当前返回模拟数据）
-      updateDevice(deviceId, {
-        status: 'online',
-        latency: 12,
-        reconnectRetry: 0,
-      })
+      const api = window.pywebview?.api
+      if (api) {
+        const result = await api.connect_device(deviceId)
+        updateDevice(deviceId, {
+          status: 'online',
+          latency: result.latency as number ?? null,
+          resolution: result.resolution as string ?? null,
+          autojsVersion: result.autojsVersion as string ?? null,
+          onlineDuration: result.onlineDuration as number ?? null,
+          reconnectRetry: (result.reconnectRetry as number) ?? 0,
+        })
+      } else {
+        // 浏览器开发模式降级 mock
+        updateDevice(deviceId, { status: 'online', latency: 12, reconnectRetry: 0 })
+      }
     } catch {
       updateStatus(deviceId, 'offline')
     }
   }
 
   async function disconnectDevice(deviceId: string) {
-    updateDevice(deviceId, {
-      status: 'offline',
-      latency: null,
-      onlineDuration: null,
-    })
+    try {
+      const api = window.pywebview?.api
+      if (api) {
+        await api.disconnect_device(deviceId)
+      }
+    } finally {
+      updateDevice(deviceId, {
+        status: 'offline',
+        latency: null,
+        onlineDuration: null,
+      })
+    }
   }
 
   // ---- 批量操作 ----
@@ -123,12 +176,49 @@ export function useDevices() {
     clearSelection()
   }
 
+  // ---- 状态轮询 ----
+  function startPolling(intervalMs = 3000) {
+    stopPolling()
+    if (!isPywebviewAvailable()) return
+    _pollTimer = setInterval(async () => {
+      try {
+        const api = window.pywebview?.api
+        if (!api) return
+        const list = await api.list_devices()
+        for (const remote of list) {
+          const local = devices.value.find(d => d.id === remote.id)
+          if (local &&
+            (local.status !== remote.status ||
+             local.latency !== remote.latency ||
+             local.reconnectRetry !== remote.reconnectRetry)) {
+            updateDevice(remote.id as string, {
+              status: remote.status as DeviceStatus,
+              latency: remote.latency as number ?? null,
+              resolution: remote.resolution as string ?? null,
+              autojsVersion: remote.autojsVersion as string ?? null,
+              onlineDuration: remote.onlineDuration as number ?? null,
+              reconnectRetry: remote.reconnectRetry as number,
+            })
+          }
+        }
+      } catch { /* pywebview 不可用时忽略 */ }
+    }, intervalMs)
+  }
+
+  function stopPolling() {
+    if (_pollTimer) {
+      clearInterval(_pollTimer)
+      _pollTimer = null
+    }
+  }
+
   return {
     devices, selectedIds,
     onlineCount, hasSelection,
-    addDevice, updateStatus, removeDevice, updateDevice,
+    addDevice, syncAddDevice, updateStatus, removeDevice, updateDevice,
     connectDevice, disconnectDevice,
     toggleSelect, selectAll, clearSelection,
     batchConnect, batchDisconnect, batchRemove,
+    startPolling, stopPolling,
   }
 }

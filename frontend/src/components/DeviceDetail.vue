@@ -27,15 +27,7 @@ const emit = defineEmits<{
   remove: [deviceId: string]
 }>()
 
-function formatDuration(seconds: number | null): string {
-  if (seconds === null) return '--'
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-  if (h > 0) return `${h} 小时 ${m} 分钟`
-  if (m > 0) return `${m} 分钟 ${s} 秒`
-  return `${s} 秒`
-}
+
 </script>
 
 <template>
@@ -64,10 +56,6 @@ function formatDuration(seconds: number | null): string {
       <div v-if="device.autojsVersion" class="detail-row">
         <span class="detail-label">AutoJS</span>
         <span class="detail-value">v{{ device.autojsVersion }}</span>
-      </div>
-      <div class="detail-row">
-        <span class="detail-label">在线</span>
-        <span class="detail-value">{{ formatDuration(device.onlineDuration) }}</span>
       </div>
     </div>
     <div class="detail-actions">

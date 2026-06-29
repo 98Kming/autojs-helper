@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { DeviceForm } from '@/types/device'
 import { useDevices } from '@/composables/useDevices'
 import DeviceItem from './DeviceItem.vue'
@@ -11,15 +11,20 @@ function toggleCollapse() { collapsed.value = !collapsed.value }
 
 const {
   devices, selectedIds, hasSelection,
-  addDevice, removeDevice,
+  addDevice, syncAddDevice, removeDevice,
   connectDevice, disconnectDevice,
   toggleSelect, selectAll, clearSelection,
   batchConnect, batchDisconnect, batchRemove,
+  startPolling, stopPolling,
 } = useDevices()
 
 // 添加设备对话框
 const showAddDialog = ref(false)
-const newDevice = ref<DeviceForm>({ name: '', ip: '', port: 9317 })
+const newDevice = ref<DeviceForm>({ name: '', ip: '', port: 9319 })
+
+// 轮询同步后端状态变化（心跳、重连等）
+onMounted(() => startPolling(3000))
+onUnmounted(() => stopPolling())
 
 // 选中设备的在线/离线计数
 const selectedOnlineCount = computed(() =>
@@ -28,11 +33,16 @@ const selectedOnlineCount = computed(() =>
 const selectedOfflineCount = computed(() =>
   devices.value.filter(d => selectedIds.value.has(d.id) && d.status !== 'online').length
 )
-function handleAdd() {
+async function handleAdd() {
   if (!newDevice.value.name || !newDevice.value.ip) return
-  addDevice({ ...newDevice.value })
+  const form = { ...newDevice.value }
   showAddDialog.value = false
-  newDevice.value = { name: '', ip: '', port: 9317 }
+  newDevice.value = { name: '', ip: '', port: 9319 }
+
+  const deviceId = await syncAddDevice(form)
+  if (deviceId) {
+    await connectDevice(deviceId)
+  }
 }
 </script>
 

@@ -41,11 +41,16 @@ function readHeaders(reader) {
     return headers;
 }
 
-/** 读取请求体 */
+/** 读取请求体（循环读取直至填满 contentLength，防止部分读取） */
 function readBody(reader, contentLength) {
     if (!contentLength || contentLength <= 0) return "";
     var chars = java.lang.reflect.Array.newInstance(java.lang.Character.TYPE, contentLength);
-    reader.read(chars, 0, contentLength);
+    var total = 0;
+    while (total < contentLength) {
+        var n = reader.read(chars, total, contentLength - total);
+        if (n < 0) break; // EOF 提前到达
+        total += n;
+    }
     return new java.lang.String(chars);
 }
 
@@ -97,8 +102,8 @@ function sendCors(outputStream) {
 /** 判断是否为 byte 数组 */
 function isByteArray(obj) {
     try {
-        var clazz = obj.getClass();
-        return clazz.isArray() && clazz.getComponentType().getName() === "byte";
+        var cls = obj.getClass();
+        return cls.isArray() && cls.getComponentType().getName() === "byte";
     } catch (e) {
         return false;
     }
@@ -131,8 +136,14 @@ function handleInfo(outputStream) {
     sendJson(outputStream, 200, { status: "ok", device: info });
 }
 
-function handleExec(outputStream, body) {
+function handleExec(outputStream, body, headers) {
     try {
+        // 校验 Content-Type 必须包含 json
+        var ct = (headers && headers["content-type"]) || "";
+        if (ct.length > 0 && ct.indexOf("json") < 0) {
+            sendJson(outputStream, 415, { status: "error", message: "Content-Type 必须为 application/json" });
+            return;
+        }
         var data = JSON.parse(body);
         var script = data.script || "";
         if (!script) {
@@ -158,7 +169,7 @@ function handle404(outputStream, path) {
 
 // ---- 路由 -----------------------------------------------------------------
 
-function route(method, path, outputStream, body) {
+function route(method, path, outputStream, body, headers) {
     log(TAG + " " + method + " " + path);
     if (method === "OPTIONS") {
         sendCors(outputStream);
@@ -167,7 +178,7 @@ function route(method, path, outputStream, body) {
     } else if (path === "/info" && method === "GET") {
         handleInfo(outputStream);
     } else if (path === "/exec" && method === "POST") {
-        handleExec(outputStream, body);
+        handleExec(outputStream, body, headers);
     } else {
         handle404(outputStream, path);
     }
@@ -179,6 +190,7 @@ function handleConnection(socket) {
     var inputStream = null;
     var outputStream = null;
     try {
+        socket.setSoTimeout(10000); // 客户端读超时 10 秒，防止慢连接挂起线程
         inputStream = socket.getInputStream();
         outputStream = socket.getOutputStream();
 
@@ -192,10 +204,15 @@ function handleConnection(socket) {
         var method = parts[0].toUpperCase();
         var path = parts[1];
         var headers = readHeaders(reader);
-        var contentLength = parseInt(headers["content-length"] || "0");
-        var body = readBody(reader, contentLength);
+        var cl = parseInt(headers["content-length"] || "0");
+        if (isNaN(cl) || cl < 0) {
+            sendTextResponse(outputStream, 400, "Bad Request", "text/plain", "Invalid Content-Length");
+            socket.close();
+            return;
+        }
+        var body = readBody(reader, cl);
 
-        route(method, path, outputStream, body);
+        route(method, path, outputStream, body, headers);
     } catch (e) {
         log(TAG + " 请求处理异常: " + e);
     } finally {
@@ -208,7 +225,7 @@ function handleConnection(socket) {
 // ---- 主循环 ---------------------------------------------------------------
 
 log(TAG + " 启动 HTTP 服务，端口: " + PORT);
-toast("autojs-helper 已启动 :" + PORT);
+try { toast("autojs-helper 已启动 :" + PORT); } catch (e) {}
 
 var server = null;
 var running = true;
@@ -236,15 +253,18 @@ try {
                 handleConnection(client);
             });
         } catch (e) {
-            // setSoTimeout 导致的超时异常，属于正常唤醒，非错误
-            // 继续循环检查 running 状态
+            // 预期内：setSoTimeout 每 1 秒超时一次，用于检查 running 状态
+            // 非超时异常记录日志，避免静默吞掉意外错误
+            if (String(e).indexOf("SocketTimeout") < 0) {
+                log(TAG + " accept 异常: " + e);
+            }
         }
     }
 
     log(TAG + " 主循环已退出，正在释放端口 " + PORT);
 } catch (e) {
     log(TAG + " 服务异常: " + e);
-    toast("服务异常停止: " + e.message);
+    try { toast("服务异常停止: " + e.message); } catch (ee) {}
 } finally {
     if (server) { try { server.close(); } catch (e) {} }
     device.cancelKeepingAwake();
