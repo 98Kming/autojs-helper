@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DeviceInfo } from '@/types/device'
 import { computed } from 'vue'
+import DeviceDetail from './DeviceDetail.vue'
 
 const props = defineProps<{
   device: DeviceInfo
@@ -9,7 +10,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggleSelect: [deviceId: string]
-  click: [deviceId: string]
+  setActive: [deviceId: string]
+  disconnect: [deviceId: string]
+  reconnect: [deviceId: string]
+  cancelReconnect: [deviceId: string]
+  remove: [deviceId: string]
 }>()
 
 const statusType = computed(() => {
@@ -30,25 +35,44 @@ const statusText = computed(() => {
 </script>
 
 <template>
-  <div
-    class="dev-item"
-    :class="[`status-${device.status}`, { selected }]"
-    @click="emit('click', device.id)"
+  <el-popover
+    trigger="click"
+    placement="right-start"
+    :width="260"
+    :show-arrow="false"
+    :offset="8"
+    popper-class="device-popover"
   >
-    <el-checkbox
-      :model-value="selected"
-      size="small"
-      @change="emit('toggleSelect', device.id)"
+    <template #reference>
+      <div
+        class="dev-item"
+        :class="[`status-${device.status}`, { selected }]"
+      >
+        <el-checkbox
+          :model-value="selected"
+          size="small"
+          @click.stop
+          @change="emit('toggleSelect', device.id)"
+        />
+        <div class="dev-info">
+          <span class="dev-name">{{ device.name }}</span>
+          <span class="dev-ip">{{ device.ip }}:{{ device.port }}</span>
+        </div>
+        <div class="dev-meta">
+          <span class="dev-status" :class="`text-${statusType}`">{{ statusText }}</span>
+          <el-tag v-if="device.isActive" size="small" type="primary" effect="dark">活跃</el-tag>
+        </div>
+      </div>
+    </template>
+    <DeviceDetail
+      :device="device"
+      @set-active="emit('setActive', $event)"
+      @disconnect="emit('disconnect', $event)"
+      @reconnect="emit('reconnect', $event)"
+      @cancel-reconnect="emit('cancelReconnect', $event)"
+      @remove="emit('remove', $event)"
     />
-    <div class="dev-info">
-      <span class="dev-name">{{ device.name }}</span>
-      <span class="dev-ip">{{ device.ip }}:{{ device.port }}</span>
-    </div>
-    <div class="dev-meta">
-      <span class="dev-status" :class="`text-${statusType}`">{{ statusText }}</span>
-      <el-tag v-if="device.isActive" size="small" type="primary" effect="dark">活跃</el-tag>
-    </div>
-  </div>
+  </el-popover>
 </template>
 
 <style scoped>
@@ -79,4 +103,10 @@ const statusText = computed(() => {
 .text-success { color: var(--el-color-success); }
 .text-danger  { color: var(--el-color-danger); }
 .text-warning { color: var(--el-color-warning); }
+</style>
+
+<style>
+.device-popover {
+  padding: 0 !important;
+}
 </style>

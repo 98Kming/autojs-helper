@@ -4,7 +4,6 @@ import { useDevices } from '@/composables/useDevices'
 import DeviceItem from './DeviceItem.vue'
 import DeviceDetail from './DeviceDetail.vue'
 import BatchActions from './BatchActions.vue'
-import type { DeviceInfo } from '@/types/device'
 
 const collapsed = ref(false)
 function toggleCollapse() { collapsed.value = !collapsed.value }
@@ -16,18 +15,6 @@ const {
   toggleSelect, selectAll, clearSelection,
   batchConnect, batchDisconnect, batchRemove,
 } = useDevices()
-
-// 点击查看详情 → 右侧 el-drawer
-const focusedDevice = ref<DeviceInfo | null>(null)
-const showDetail = ref(false)
-function onDeviceClick(deviceId: string) {
-  const dev = devices.value.find(d => d.id === deviceId)
-  if (dev) {
-    focusedDevice.value = dev
-    showDetail.value = true
-  }
-}
-function closeDetail() { showDetail.value = false }
 
 // 添加设备对话框
 const showAddDialog = ref(false)
@@ -41,25 +28,6 @@ function handleAdd() {
 </script>
 
 <template>
-  <!-- 右侧详情抽屉 -->
-  <el-drawer
-    v-model="showDetail"
-    title=""
-    direction="rtl"
-    size="320px"
-    :with-header="false"
-  >
-    <DeviceDetail
-      v-if="focusedDevice"
-      :device="focusedDevice"
-      @set-active="id => { setActive(id); closeDetail() }"
-      @disconnect="id => { disconnectDevice(id); closeDetail() }"
-      @reconnect="id => { connectDevice(id); closeDetail() }"
-      @cancel-reconnect="id => { disconnectDevice(id); closeDetail() }"
-      @remove="id => { removeDevice(id); closeDetail() }"
-    />
-  </el-drawer>
-
   <!-- 面板 -->
   <div class="device-panel" :class="{ collapsed }">
     <div class="panel-header">
@@ -77,17 +45,40 @@ function handleAdd() {
         v-for="dev in devices" :key="dev.id"
         :device="dev" :selected="selectedIds.has(dev.id)"
         @toggle-select="toggleSelect"
-        @click="onDeviceClick"
+        @set-active="setActive"
+        @disconnect="disconnectDevice"
+        @reconnect="connectDevice"
+        @cancel-reconnect="disconnectDevice"
+        @remove="removeDevice"
       />
       <div v-if="devices.length === 0" class="empty-hint">暂无设备，点击 ＋ 添加</div>
     </div>
 
     <div v-if="collapsed" class="collapsed-icons">
-      <span
-        v-for="dev in devices" :key="dev.id" class="icon-dot"
-        :class="`text-${dev.status === 'online' ? 'success' : dev.status === 'reconnecting' ? 'warning' : 'danger'}`"
-        @click="onDeviceClick(dev.id)"
-      >●</span>
+      <el-popover
+        v-for="dev in devices" :key="dev.id"
+        trigger="click"
+        placement="right-start"
+        :width="260"
+        :show-arrow="false"
+        :offset="8"
+        popper-class="device-popover"
+      >
+        <template #reference>
+          <span
+            class="icon-dot"
+            :class="`text-${dev.status === 'online' ? 'success' : dev.status === 'reconnecting' ? 'warning' : 'danger'}`"
+          >●</span>
+        </template>
+        <DeviceDetail
+          :device="dev"
+          @set-active="setActive"
+          @disconnect="disconnectDevice"
+          @reconnect="connectDevice"
+          @cancel-reconnect="disconnectDevice"
+          @remove="removeDevice"
+        />
+      </el-popover>
     </div>
 
     <BatchActions
