@@ -36,11 +36,12 @@ const statusText = computed(() => {
 
 <template>
   <el-popover
-    trigger="click"
+    trigger="hover"
     placement="right-start"
     :width="260"
     :show-arrow="false"
     :offset="8"
+    :show-after="200"
     popper-class="device-popover"
   >
     <template #reference>

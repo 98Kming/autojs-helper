@@ -57,11 +57,12 @@ function handleAdd() {
     <div v-if="collapsed" class="collapsed-icons">
       <el-popover
         v-for="dev in devices" :key="dev.id"
-        trigger="click"
+        trigger="hover"
         placement="right-start"
         :width="260"
         :show-arrow="false"
         :offset="8"
+        :show-after="200"
         popper-class="device-popover"
       >
         <template #reference>
