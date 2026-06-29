@@ -6,15 +6,17 @@ declare module '*.vue' {
   export default component
 }
 
-interface PywebviewAPI {
-  add_device: (name: string, ip: string, port: number) => Promise<Record<string, unknown>>
-  remove_device: (device_id: string) => Promise<void>
-  list_devices: () => Promise<Record<string, unknown>[]>
-  get_device: (device_id: string) => Promise<Record<string, unknown> | null>
-  set_active: (device_id: string) => Promise<void>
-  get_active_device: () => Promise<Record<string, unknown> | null>
-}
+declare global {
+  interface PywebviewAPI {
+    add_device: (name: string, ip: string, port: number) => Promise<Record<string, unknown>>
+    remove_device: (device_id: string) => Promise<void>
+    list_devices: () => Promise<Record<string, unknown>[]>
+    get_device: (device_id: string) => Promise<Record<string, unknown> | null>
+    set_active: (device_id: string) => Promise<void>
+    get_active_device: () => Promise<Record<string, unknown> | null>
+  }
 
-interface Window {
-  pywebview: { api: PywebviewAPI }
+  interface Window {
+    pywebview: { api: PywebviewAPI }
+  }
 }
