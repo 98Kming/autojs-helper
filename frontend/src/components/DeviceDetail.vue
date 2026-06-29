@@ -1,10 +1,26 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { DeviceInfo } from '@/types/device'
 
-defineProps<{ device: DeviceInfo }>()
+const props = defineProps<{ device: DeviceInfo }>()
+
+const statusClass = computed(() => {
+  switch (props.device.status) {
+    case 'online': return 'success'
+    case 'reconnecting': return 'warning'
+    default: return 'danger'
+  }
+})
+
+const statusLabel = computed(() => {
+  switch (props.device.status) {
+    case 'online': return '在线'
+    case 'reconnecting': return '重连中'
+    default: return '离线'
+  }
+})
 
 const emit = defineEmits<{
-  setActive: [deviceId: string]
   disconnect: [deviceId: string]
   reconnect: [deviceId: string]
   cancelReconnect: [deviceId: string]
@@ -13,36 +29,48 @@ const emit = defineEmits<{
 
 function formatDuration(seconds: number | null): string {
   if (seconds === null) return '--'
-  const m = Math.floor(seconds / 60)
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
   const s = seconds % 60
-  return m > 0 ? `${m} 分钟` : `${s} 秒`
+  if (h > 0) return `${h} 小时 ${m} 分钟`
+  if (m > 0) return `${m} 分钟 ${s} 秒`
+  return `${s} 秒`
 }
 </script>
 
 <template>
   <div class="detail-card">
-    <div class="detail-title">📱 设备详情</div>
-    <div class="detail-name">{{ device.name }}</div>
-    <el-divider />
-    <div class="detail-fields">
-      <div>IP：{{ device.ip }}:{{ device.port }}</div>
-      <div v-if="device.status === 'online'">
-        延迟：<span class="text-success">{{ device.latency }}ms</span>
-      </div>
-      <div v-if="device.status === 'reconnecting'">
-        状态：<span class="text-warning">重连中 ({{ device.reconnectRetry }}/{{ device.reconnectMax }})</span>
-      </div>
-      <div v-if="device.resolution">分辨率：{{ device.resolution }}</div>
-      <div v-if="device.autojsVersion">AutoJS：v{{ device.autojsVersion }}</div>
-      <div>在线时长：{{ formatDuration(device.onlineDuration) }}</div>
+    <div class="detail-header">
+      <span class="detail-name">{{ device.name }}</span>
+      <span class="detail-status" :class="`text-${statusClass}`">{{ statusLabel }}</span>
     </div>
-    <el-divider />
+    <div class="detail-body">
+      <div class="detail-row">
+        <span class="detail-label">IP</span>
+        <span class="detail-value">{{ device.ip }}:{{ device.port }}</span>
+      </div>
+      <div v-if="device.status === 'online'" class="detail-row">
+        <span class="detail-label">延迟</span>
+        <span class="detail-value text-success">{{ device.latency }}ms</span>
+      </div>
+      <div v-if="device.status === 'reconnecting'" class="detail-row">
+        <span class="detail-label">重连</span>
+        <span class="detail-value text-warning">{{ device.reconnectRetry }}/{{ device.reconnectMax }}</span>
+      </div>
+      <div v-if="device.resolution" class="detail-row">
+        <span class="detail-label">分辨率</span>
+        <span class="detail-value">{{ device.resolution }}</span>
+      </div>
+      <div v-if="device.autojsVersion" class="detail-row">
+        <span class="detail-label">AutoJS</span>
+        <span class="detail-value">v{{ device.autojsVersion }}</span>
+      </div>
+      <div class="detail-row">
+        <span class="detail-label">在线</span>
+        <span class="detail-value">{{ formatDuration(device.onlineDuration) }}</span>
+      </div>
+    </div>
     <div class="detail-actions">
-      <el-button
-        v-if="device.status === 'online' && !device.isActive"
-        size="small" type="primary"
-        @click="emit('setActive', device.id)"
-      >设为活跃</el-button>
       <el-button
         v-if="device.status === 'online'"
         size="small" @click="emit('disconnect', device.id)"
@@ -62,17 +90,41 @@ function formatDuration(seconds: number | null): string {
 </template>
 
 <style scoped>
-.detail-card { padding: 4px 0; }
-.detail-title { color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); margin-bottom: 8px; }
+.detail-card {
+  padding: 12px 16px;
+}
+.detail-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px;
+}
 .detail-name {
   color: var(--el-text-color-primary); font-weight: 600;
-  font-size: var(--el-font-size-large);
+  font-size: var(--el-font-size-medium);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px;
 }
-.detail-fields {
-  display: flex; flex-direction: column; gap: 6px;
-  font-size: var(--el-font-size-base); color: var(--el-text-color-regular);
+.detail-status {
+  font-size: var(--el-font-size-extra-small); flex-shrink: 0;
 }
-.detail-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.detail-body {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 0; border-top: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 8px;
+}
+.detail-row {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: var(--el-font-size-extra-small); line-height: 1.6;
+}
+.detail-label {
+  color: var(--el-text-color-secondary); flex-shrink: 0;
+}
+.detail-value {
+  color: var(--el-text-color-regular); text-align: right;
+}
+.detail-actions {
+  display: flex; gap: 6px; flex-wrap: wrap;
+}
 .text-success { color: var(--el-color-success); }
 .text-warning { color: var(--el-color-warning); }
+.text-danger  { color: var(--el-color-danger); }
 </style>

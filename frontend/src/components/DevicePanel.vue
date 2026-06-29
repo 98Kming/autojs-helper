@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import type { DeviceForm } from '@/types/device'
 import { useDevices } from '@/composables/useDevices'
 import DeviceItem from './DeviceItem.vue'
 import DeviceDetail from './DeviceDetail.vue'
@@ -10,7 +11,7 @@ function toggleCollapse() { collapsed.value = !collapsed.value }
 
 const {
   devices, selectedIds, hasSelection,
-  addDevice, setActive, removeDevice,
+  addDevice, removeDevice,
   connectDevice, disconnectDevice,
   toggleSelect, selectAll, clearSelection,
   batchConnect, batchDisconnect, batchRemove,
@@ -18,7 +19,15 @@ const {
 
 // 添加设备对话框
 const showAddDialog = ref(false)
-const newDevice = ref({ name: '', ip: '', port: 9317 })
+const newDevice = ref<DeviceForm>({ name: '', ip: '', port: 9317 })
+
+// 选中设备的在线/离线计数
+const selectedOnlineCount = computed(() =>
+  devices.value.filter(d => selectedIds.value.has(d.id) && d.status === 'online').length
+)
+const selectedOfflineCount = computed(() =>
+  devices.value.filter(d => selectedIds.value.has(d.id) && d.status !== 'online').length
+)
 function handleAdd() {
   if (!newDevice.value.name || !newDevice.value.ip) return
   addDevice({ ...newDevice.value })
@@ -45,7 +54,6 @@ function handleAdd() {
         v-for="dev in devices" :key="dev.id"
         :device="dev" :selected="selectedIds.has(dev.id)"
         @toggle-select="toggleSelect"
-        @set-active="setActive"
         @disconnect="disconnectDevice"
         @reconnect="connectDevice"
         @cancel-reconnect="disconnectDevice"
@@ -73,7 +81,6 @@ function handleAdd() {
         </template>
         <DeviceDetail
           :device="dev"
-          @set-active="setActive"
           @disconnect="disconnectDevice"
           @reconnect="connectDevice"
           @cancel-reconnect="disconnectDevice"
@@ -85,6 +92,8 @@ function handleAdd() {
     <BatchActions
       v-if="!collapsed"
       :selected-count="selectedIds.size"
+      :online-count="selectedOnlineCount"
+      :offline-count="selectedOfflineCount"
       @batch-connect="batchConnect"
       @batch-disconnect="batchDisconnect"
       @batch-remove="batchRemove"

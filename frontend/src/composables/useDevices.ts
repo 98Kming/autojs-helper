@@ -2,7 +2,23 @@ import { ref, computed } from 'vue'
 import type { DeviceInfo, DeviceForm, DeviceStatus } from '@/types/device'
 
 function generateId(): string {
-  return `dev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  return `dev_${crypto.randomUUID().slice(0, 12)}`
+}
+
+/** 并发限制执行器：最多同时执行 limit 个异步任务 */
+async function withConcurrencyLimit<T>(
+  items: T[],
+  fn: (item: T) => Promise<void>,
+  limit: number,
+): Promise<void> {
+  const queue = [...items]
+  async function worker() {
+    while (queue.length > 0) {
+      const item = queue.shift()
+      if (item) await fn(item)
+    }
+  }
+  await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
 }
 
 export function useDevices() {
@@ -21,7 +37,6 @@ export function useDevices() {
       ip: form.ip,
       port: form.port,
       status: 'offline',
-      isActive: devices.value.length === 0,
       latency: null,
       resolution: null,
       autojsVersion: null,
@@ -32,10 +47,6 @@ export function useDevices() {
     }
     devices.value.push(device)
     return device
-  }
-
-  function setActive(deviceId: string) {
-    devices.value.forEach(d => { d.isActive = (d.id === deviceId) })
   }
 
   function updateStatus(deviceId: string, status: DeviceStatus) {
@@ -51,11 +62,7 @@ export function useDevices() {
   function removeDevice(deviceId: string) {
     const idx = devices.value.findIndex(d => d.id === deviceId)
     if (idx === -1) return
-    const wasActive = devices.value[idx].isActive
     devices.value.splice(idx, 1)
-    if (wasActive && devices.value.length > 0) {
-      devices.value[0].isActive = true
-    }
   }
 
   // ---- 勾选 ----
@@ -99,7 +106,7 @@ export function useDevices() {
     const targets = devices.value.filter(
       d => selectedIds.value.has(d.id) && d.status !== 'online'
     )
-    await Promise.allSettled(targets.map(d => connectDevice(d.id)))
+    await withConcurrencyLimit(targets, d => connectDevice(d.id), 5)
     clearSelection()
   }
 
@@ -107,7 +114,7 @@ export function useDevices() {
     const targets = devices.value.filter(
       d => selectedIds.value.has(d.id) && d.status === 'online'
     )
-    await Promise.allSettled(targets.map(d => disconnectDevice(d.id)))
+    await withConcurrencyLimit(targets, d => disconnectDevice(d.id), 5)
     clearSelection()
   }
 
@@ -119,7 +126,7 @@ export function useDevices() {
   return {
     devices, selectedIds,
     onlineCount, hasSelection,
-    addDevice, setActive, updateStatus, removeDevice, updateDevice,
+    addDevice, updateStatus, removeDevice, updateDevice,
     connectDevice, disconnectDevice,
     toggleSelect, selectAll, clearSelection,
     batchConnect, batchDisconnect, batchRemove,

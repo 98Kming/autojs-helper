@@ -12,8 +12,6 @@ declare global {
     remove_device: (device_id: string) => Promise<void>
     list_devices: () => Promise<Record<string, unknown>[]>
     get_device: (device_id: string) => Promise<Record<string, unknown> | null>
-    set_active: (device_id: string) => Promise<void>
-    get_active_device: () => Promise<Record<string, unknown> | null>
   }
 
   interface Window {

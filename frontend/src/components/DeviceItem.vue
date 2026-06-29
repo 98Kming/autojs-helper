@@ -10,7 +10,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggleSelect: [deviceId: string]
-  setActive: [deviceId: string]
   disconnect: [deviceId: string]
   reconnect: [deviceId: string]
   cancelReconnect: [deviceId: string]
@@ -61,13 +60,11 @@ const statusText = computed(() => {
         </div>
         <div class="dev-meta">
           <span class="dev-status" :class="`text-${statusType}`">{{ statusText }}</span>
-          <el-tag v-if="device.isActive" size="small" type="primary" effect="dark">活跃</el-tag>
         </div>
       </div>
     </template>
     <DeviceDetail
       :device="device"
-      @set-active="emit('setActive', $event)"
       @disconnect="emit('disconnect', $event)"
       @reconnect="emit('reconnect', $event)"
       @cancel-reconnect="emit('cancelReconnect', $event)"

@@ -8,7 +8,6 @@ export interface DeviceInfo {
   ip: string
   port: number
   status: DeviceStatus
-  isActive: boolean
   latency: number | null
   resolution: string | null
   autojsVersion: string | null
