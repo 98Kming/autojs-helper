@@ -1,0 +1,33 @@
+"""autojs-helper 桌面应用入口"""
+
+import os
+import sys
+import webview
+from app.api import DeviceAPI
+
+
+def get_frontend_url():
+    """根据环境选择 Vite dev server 或构建产物"""
+    dev_url = "http://localhost:5173"
+    dist_dir = os.path.join(os.path.dirname(__file__), "dist", "index.html")
+    if os.path.exists(dist_dir):
+        return f"file:///{dist_dir.replace(os.sep, '/')}"
+    return dev_url
+
+
+def main():
+    api = DeviceAPI()
+    url = get_frontend_url()
+    window = webview.create_window(
+        title="AI-AutoJS",
+        url=url,
+        js_api=api,
+        width=1280,
+        height=800,
+        min_size=(900, 600),
+    )
+    webview.start(debug="--debug" in sys.argv)
+
+
+if __name__ == "__main__":
+    main()
