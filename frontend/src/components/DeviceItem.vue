@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   toggleSelect: [deviceId: string]
+  click: [deviceId: string]
 }>()
 
 const statusType = computed(() => {
@@ -32,6 +33,7 @@ const statusText = computed(() => {
   <div
     class="dev-item"
     :class="[`status-${device.status}`, { selected }]"
+    @click="emit('click', device.id)"
   >
     <el-checkbox
       :model-value="selected"
@@ -54,7 +56,7 @@ const statusText = computed(() => {
   display: flex; align-items: center; gap: 6px;
   padding: 7px 8px; border-radius: var(--el-border-radius-base);
   font-size: var(--el-font-size-extra-small);
-  border-left: 3px solid transparent;
+  border-left: 3px solid transparent; cursor: pointer;
   transition: background var(--el-transition-duration-fast);
 }
 .dev-item:hover { background: var(--el-fill-color-light); }

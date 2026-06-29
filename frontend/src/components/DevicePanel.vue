@@ -17,15 +17,17 @@ const {
   batchConnect, batchDisconnect, batchRemove,
 } = useDevices()
 
-// 悬浮详情
-const hoveredDevice = ref<DeviceInfo | null>(null)
-const hoverPos = ref({ x: 0, y: 0 })
-function onMouseEnter(d: DeviceInfo, e: MouseEvent) {
-  hoveredDevice.value = d
-  hoverPos.value = { x: e.clientX, y: e.clientY }
+// 点击查看详情 → 右侧 el-drawer
+const focusedDevice = ref<DeviceInfo | null>(null)
+const showDetail = ref(false)
+function onDeviceClick(deviceId: string) {
+  const dev = devices.value.find(d => d.id === deviceId)
+  if (dev) {
+    focusedDevice.value = dev
+    showDetail.value = true
+  }
 }
-function onMouseMove(e: MouseEvent) { hoverPos.value = { x: e.clientX, y: e.clientY } }
-function onMouseLeave() { hoveredDevice.value = null }
+function closeDetail() { showDetail.value = false }
 
 // 添加设备对话框
 const showAddDialog = ref(false)
@@ -39,23 +41,24 @@ function handleAdd() {
 </script>
 
 <template>
-  <!-- 悬浮详情（跟随鼠标） -->
-  <Teleport to="body">
-    <div
-      v-if="hoveredDevice"
-      class="hover-wrapper"
-      :style="{ left: hoverPos.x + 12 + 'px', top: hoverPos.y - 10 + 'px' }"
-    >
-      <DeviceDetail
-        :device="hoveredDevice"
-        @set-active="id => { setActive(id); hoveredDevice = null }"
-        @disconnect="id => { disconnectDevice(id); hoveredDevice = null }"
-        @reconnect="id => { connectDevice(id); hoveredDevice = null }"
-        @cancel-reconnect="id => { disconnectDevice(id); hoveredDevice = null }"
-        @remove="id => { removeDevice(id); hoveredDevice = null }"
-      />
-    </div>
-  </Teleport>
+  <!-- 右侧详情抽屉 -->
+  <el-drawer
+    v-model="showDetail"
+    title=""
+    direction="rtl"
+    size="320px"
+    :with-header="false"
+  >
+    <DeviceDetail
+      v-if="focusedDevice"
+      :device="focusedDevice"
+      @set-active="id => { setActive(id); closeDetail() }"
+      @disconnect="id => { disconnectDevice(id); closeDetail() }"
+      @reconnect="id => { connectDevice(id); closeDetail() }"
+      @cancel-reconnect="id => { disconnectDevice(id); closeDetail() }"
+      @remove="id => { removeDevice(id); closeDetail() }"
+    />
+  </el-drawer>
 
   <!-- 面板 -->
   <div class="device-panel" :class="{ collapsed }">
@@ -74,9 +77,7 @@ function handleAdd() {
         v-for="dev in devices" :key="dev.id"
         :device="dev" :selected="selectedIds.has(dev.id)"
         @toggle-select="toggleSelect"
-        @mouseenter="onMouseEnter(dev, $event)"
-        @mousemove="onMouseMove"
-        @mouseleave="onMouseLeave"
+        @click="onDeviceClick"
       />
       <div v-if="devices.length === 0" class="empty-hint">暂无设备，点击 ＋ 添加</div>
     </div>
@@ -85,9 +86,7 @@ function handleAdd() {
       <span
         v-for="dev in devices" :key="dev.id" class="icon-dot"
         :class="`text-${dev.status === 'online' ? 'success' : dev.status === 'reconnecting' ? 'warning' : 'danger'}`"
-        @mouseenter="onMouseEnter(dev, $event)"
-        @mousemove="onMouseMove"
-        @mouseleave="onMouseLeave"
+        @click="onDeviceClick(dev.id)"
       >●</span>
     </div>
 
@@ -169,6 +168,4 @@ function handleAdd() {
   display: flex; align-items: center; justify-content: center; z-index: 5;
 }
 .collapse-toggle:hover { background: var(--el-fill-color); }
-
-.hover-wrapper { position: fixed; z-index: 9999; pointer-events: auto; }
 </style>

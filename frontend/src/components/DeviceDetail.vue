@@ -20,11 +20,10 @@ function formatDuration(seconds: number | null): string {
 </script>
 
 <template>
-  <el-card shadow="always" class="detail-card">
-    <template #header>
-      <span class="detail-title">📱 设备详情</span>
-    </template>
+  <div class="detail-card">
+    <div class="detail-title">📱 设备详情</div>
     <div class="detail-name">{{ device.name }}</div>
+    <el-divider />
     <div class="detail-fields">
       <div>IP：{{ device.ip }}:{{ device.port }}</div>
       <div v-if="device.status === 'online'">
@@ -37,6 +36,7 @@ function formatDuration(seconds: number | null): string {
       <div v-if="device.autojsVersion">AutoJS：v{{ device.autojsVersion }}</div>
       <div>在线时长：{{ formatDuration(device.onlineDuration) }}</div>
     </div>
+    <el-divider />
     <div class="detail-actions">
       <el-button
         v-if="device.status === 'online' && !device.isActive"
@@ -58,24 +58,21 @@ function formatDuration(seconds: number | null): string {
       >取消重连</el-button>
       <el-button size="small" @click="emit('remove', device.id)">移除</el-button>
     </div>
-  </el-card>
+  </div>
 </template>
 
 <style scoped>
-.detail-card {
-  min-width: 210px;
-  pointer-events: auto;
-}
-.detail-title { color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); }
+.detail-card { padding: 4px 0; }
+.detail-title { color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); margin-bottom: 8px; }
 .detail-name {
   color: var(--el-text-color-primary); font-weight: 600;
-  font-size: var(--el-font-size-base); margin-bottom: 8px;
+  font-size: var(--el-font-size-large);
 }
 .detail-fields {
-  display: flex; flex-direction: column; gap: 3px;
-  font-size: var(--el-font-size-extra-small); color: var(--el-text-color-regular);
+  display: flex; flex-direction: column; gap: 6px;
+  font-size: var(--el-font-size-base); color: var(--el-text-color-regular);
 }
-.detail-actions { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.detail-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .text-success { color: var(--el-color-success); }
 .text-warning { color: var(--el-color-warning); }
 </style>
