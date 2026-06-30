@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from app.api import DeviceAPI
+from app.api import DeviceAPI, DeviceInfo
 from app.connection import ConnectionState, DeviceConnection
 
 
@@ -413,3 +413,119 @@ class TestDeviceAPI:
         api = DeviceAPI()
         d = api.add_device("Test", "1.1.1.1", 9319)
         assert d["port"] == 9319
+
+    # ---- 持久化集成测试 ----
+
+    def test_init_loads_from_store(self):
+        """DeviceAPI 初始化时应从 store 恢复设备"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            # 预填充数据库
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            store.insert(DeviceInfo(id="d1", name="Pixel", ip="1.1.1.1", port=9319, status="offline"))
+            store.insert(DeviceInfo(id="d2", name="Nexus", ip="2.2.2.2", port=9319, status="online"))
+            store.close()
+
+            api = DeviceAPI(db_path=path)
+            devices = api.list_devices()
+            assert len(devices) == 2
+            names = {d["name"] for d in devices}
+            assert names == {"Pixel", "Nexus"}
+        finally:
+            os.unlink(path)
+
+    def test_init_reconnect_online_devices(self, mock_server):
+        """初始化时对上次在线设备自动重连"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            host, port, _ = mock_server
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            store.insert(DeviceInfo(id="d1", name="Pixel", ip=host, port=port, status="online"))
+            store.close()
+
+            api = DeviceAPI(db_path=path)
+            dev = api.get_device("d1")
+            assert dev is not None
+            # 自动重连后应变为 online
+            assert dev["status"] == "online"
+            assert dev["latency"] is not None
+        finally:
+            os.unlink(path)
+
+    def test_add_device_persists_to_store(self):
+        """add_device 应将设备持久化到 store"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            api = DeviceAPI(db_path=path)
+            d = api.add_device("Pixel", "1.1.1.1", 9319)
+
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            devices = store.load_all()
+            assert d["id"] in devices
+            assert devices[d["id"]].name == "Pixel"
+            store.close()
+        finally:
+            os.unlink(path)
+
+    def test_remove_device_deletes_from_store(self):
+        """remove_device 应从 store 中删除"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            api = DeviceAPI(db_path=path)
+            d = api.add_device("Pixel", "1.1.1.1", 9319)
+            api.remove_device(d["id"])
+
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            assert store.load_all() == {}
+            store.close()
+        finally:
+            os.unlink(path)
+
+    def test_on_state_change_persists_status(self, mock_server):
+        """_on_conn_state_change 应更新 store 中的状态"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            host, port, _ = mock_server
+            api = DeviceAPI(db_path=path)
+            d = api.add_device("Pixel", host, port)
+            api.connect_device(d["id"])
+
+            with api._lock:
+                conn = api._connections.get(d["id"])
+            conn.state = ConnectionState.DISCONNECTED
+            api._on_conn_state_change(conn)
+
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            devices = store.load_all()
+            assert devices[d["id"]].status == "offline"
+            store.close()
+        finally:
+            os.unlink(path)
+
+    def test_api_without_db_path_works(self):
+        """无 db_path 的 DeviceAPI 仍正常工作（向后兼容）"""
+        api = DeviceAPI()
+        d = api.add_device("Test", "1.1.1.1", 9319)
+        assert api.list_devices() == [d]
+        api.remove_device(d["id"])
+        assert api.list_devices() == []
