@@ -11,21 +11,34 @@
           :class="['list-item', { active: selectedId === img.id }]"
           @click="selectedId = img.id">
           <div class="item-name">📷 {{ img.name }}</div>
-          <div class="item-meta">{{ img.resolution }} · {{ img.time }}</div>
+          <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
         </div>
       </div>
     </div>
 
     <!-- 中栏：图片预览 -->
     <div class="image-preview">
-      <div class="preview-placeholder">
+      <!-- 无图片时显示占位符 -->
+      <div v-if="!selectedImage" class="preview-placeholder">
         <div class="preview-icon">🖼️</div>
-        <div class="preview-name">screenshot_01.png</div>
-        <div class="preview-size">1920 × 1080</div>
+        <div class="preview-name">选择图片后预览</div>
+      </div>
+      <!-- 图片容器 -->
+      <div v-else ref="previewContainerRef" class="preview-container">
+        <img ref="previewImgRef" :src="selectedImage.dataUrl"
+          class="preview-image"
+          :style="previewImageStyle"
+          draggable="false"
+          @wheel.prevent="onWheel"
+          @mousedown.prevent="onMouseDown"
+          @mousemove="onMouseMove"
+          @mouseup="onMouseUp"
+          @mouseleave="onMouseLeave"
+          @dblclick.prevent="resetZoom">
       </div>
       <div class="zoom-controls">
         <span class="zoom-btn">−</span>
-        <span class="zoom-label">100%</span>
+        <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
         <span class="zoom-btn">+</span>
         <span class="zoom-btn">⊡</span>
       </div>
@@ -79,17 +92,144 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 
 const panelCollapsed = ref(false)
 const selectedId = ref('1')
 const activeFn = ref('screenshot')
 
-const images = [
-  { id: '1', name: 'screenshot_01.png', resolution: '1920×1080', time: '今天 14:30' },
-  { id: '2', name: 'screenshot_02.png', resolution: '1920×1080', time: '今天 14:28' },
-  { id: '3', name: 'screenshot_03.png', resolution: '1280×720', time: '昨天 09:15' },
+// 生成彩色占位图 data URL
+function generatePlaceholder(name: string, w: number, h: number): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')!
+  const hue = Math.abs(name.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % 360
+  const grad = ctx.createLinearGradient(0, 0, w, h)
+  grad.addColorStop(0, `hsl(${hue}, 60%, 60%)`)
+  grad.addColorStop(1, `hsl(${(hue + 60) % 360}, 60%, 40%)`)
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
+  // 绘制网格和文字方便观察缩放
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+  ctx.lineWidth = 1
+  for (let x = 0; x < w; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke() }
+  for (let y = 0; y < h; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke() }
+  ctx.fillStyle = 'white'
+  ctx.font = `${Math.min(w, h) * 0.06}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.fillText(`${name}\n${w}×${h}`, w/2, h/2)
+  return canvas.toDataURL()
+}
+
+interface ImageItem {
+  id: string
+  name: string
+  width: number
+  height: number
+  time: string
+  dataUrl: string
+}
+
+const images: ImageItem[] = [
+  { id: '1', name: 'screenshot_01.png', width: 1920, height: 1080, time: '今天 14:30', dataUrl: '' },
+  { id: '2', name: 'screenshot_02.png', width: 1920, height: 1080, time: '今天 14:28', dataUrl: '' },
+  { id: '3', name: 'screenshot_03.png', width: 1280, height: 720, time: '昨天 09:15', dataUrl: '' },
 ]
+
+// 初始化占位图
+images.forEach(img => { img.dataUrl = generatePlaceholder(img.name, img.width, img.height) })
+
+// 预览状态
+const selectedImage = ref<ImageItem | null>(null)
+const previewLoaded = ref(false)
+
+// 监听列表点击
+watch(selectedId, (id) => {
+  const img = images.find(i => i.id === id)
+  if (img) {
+    selectedImage.value = img
+    previewLoaded.value = true
+  }
+})
+
+// 初始化选中第一张
+selectedImage.value = images[0]
+previewLoaded.value = true
+
+// refs
+const previewContainerRef = ref<HTMLDivElement | null>(null)
+const previewImgRef = ref<HTMLImageElement | null>(null)
+
+// 缩放与偏移状态
+const zoomLevel = ref(1)
+const fitZoomValue = ref(1)
+const centerOffset = ref({ x: 0, y: 0 })
+const panOffset = ref({ x: 0, y: 0 })
+
+// 计算居中偏移
+function calcCenterOffset(z: number): { x: number, y: number } {
+  const container = previewContainerRef.value
+  if (!container || !selectedImage.value) return { x: 0, y: 0 }
+  const cw = container.clientWidth
+  const ch = container.clientHeight
+  const iw = selectedImage.value.width * z
+  const ih = selectedImage.value.height * z
+  return {
+    x: (cw - iw) / 2,
+    y: (ch - ih) / 2,
+  }
+}
+
+// 重置视图
+function resetView() {
+  if (!selectedImage.value) return
+  const container = previewContainerRef.value
+  if (!container) return
+  const cw = container.clientWidth
+  const ch = container.clientHeight
+  const fit = Math.min(cw / selectedImage.value.width, ch / selectedImage.value.height, 1)
+  fitZoomValue.value = fit
+  zoomLevel.value = fit
+  panOffset.value = { x: 0, y: 0 }
+  centerOffset.value = calcCenterOffset(fit)
+}
+
+// 响应式 transform
+const previewImageStyle = computed(() => {
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  return {
+    transform: `translate(${tx}px, ${ty}px) scale(${zoomLevel.value})`,
+  }
+})
+
+// 监听选中变化
+watch(selectedImage, () => {
+  nextTick(() => resetView())
+})
+
+// ResizeObserver
+let resizeObs: ResizeObserver | null = null
+onMounted(() => {
+  if (previewContainerRef.value) {
+    resizeObs = new ResizeObserver(() => {
+      if (selectedImage.value) {
+        centerOffset.value = calcCenterOffset(zoomLevel.value)
+      }
+    })
+    resizeObs.observe(previewContainerRef.value)
+  }
+})
+onUnmounted(() => { resizeObs?.disconnect() })
+
+// 占位函数 — 后续任务实现
+function onWheel(e: WheelEvent) {}
+function onMouseDown(e: MouseEvent) {}
+function onMouseMove(e: MouseEvent) {}
+function onMouseUp(e: MouseEvent) {}
+function onMouseLeave() {}
+function resetZoom() {}
 
 const functions = [
   { key: 'screenshot', label: '截图', icon: '📸' },
@@ -142,14 +282,32 @@ const params = reactive({
 /* 中栏：图片预览 */
 .image-preview {
   flex: 1; background: var(--el-bg-color-page);
-  display: flex; align-items: center; justify-content: center;
-  position: relative;
+  position: relative; overflow: hidden;
 }
 
-.preview-placeholder { text-align: center; }
+.preview-placeholder {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+}
 .preview-icon { font-size: 48px; margin-bottom: 8px; }
 .preview-name { font-size: 14px; color: var(--el-text-color-secondary); }
 .preview-size { font-size: 12px; color: var(--el-text-color-disabled); margin-top: 4px; }
+
+.preview-container {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  position: relative;
+  cursor: grab;
+}
+.preview-container:active { cursor: grabbing; }
+
+.preview-image {
+  position: absolute;
+  top: 0; left: 0;
+  transform-origin: 0 0;
+  image-rendering: auto;
+}
 
 .zoom-controls {
   position: absolute; bottom: 12px; right: 12px;
