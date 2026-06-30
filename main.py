@@ -2,6 +2,7 @@
 
 import os
 import sys
+from pathlib import Path
 import webview
 from app.api import DeviceAPI
 
@@ -16,7 +17,10 @@ def get_frontend_url():
 
 
 def main():
-    api = DeviceAPI()
+    db_dir = Path.home() / ".autojs-helper"
+    db_dir.mkdir(parents=True, exist_ok=True)
+    db_path = str(db_dir / "devices.db")
+    api = DeviceAPI(db_path=db_path)
     url = get_frontend_url()
     window = webview.create_window(
         title="AI-AutoJS",
