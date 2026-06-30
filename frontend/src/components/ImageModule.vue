@@ -213,6 +213,8 @@ watch(selectedImage, () => {
 let resizeObs: ResizeObserver | null = null
 onMounted(() => {
   if (previewContainerRef.value) {
+    // 首次加载时计算适配缩放值
+    resetView()
     resizeObs = new ResizeObserver(() => {
       if (selectedImage.value) {
         centerOffset.value = calcCenterOffset(zoomLevel.value)
