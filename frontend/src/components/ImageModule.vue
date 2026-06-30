@@ -632,8 +632,6 @@ onBeforeUnmount(() => {
 .list-item:hover { background: var(--el-fill-color-light); }
 .list-item.active { background: var(--el-color-primary-light-9); }
 
-.item-name { font-size: 12px; font-weight: 500; color: var(--el-text-color-primary); }
-.item-meta { font-size: 10px; color: var(--el-text-color-disabled); margin-top: 2px; }
 
 /* 批量操作 */
 .header-right { display: flex; align-items: center; gap: 8px; }
