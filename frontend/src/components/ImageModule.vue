@@ -490,8 +490,6 @@ function toggleSelect(id: string) {
   } else {
     selectedIds.add(id)
   }
-  // 触发响应式更新（reactive Set 的变动需要重新赋值触发）
-  const _ = [...selectedIds]  // 仅用于触发响应式追踪
 }
 
 async function batchDelete() {

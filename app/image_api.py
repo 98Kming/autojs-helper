@@ -55,7 +55,10 @@ class ImageAPI:
             if not fname.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")):
                 continue
             fpath = os.path.join(self._image_dir, fname)
-            stat = os.stat(fpath)
+            try:
+                stat = os.stat(fpath)
+            except FileNotFoundError:
+                continue
             mtime = datetime.fromtimestamp(stat.st_mtime)
             # 时间格式：今天/昨天/日期
             now = datetime.now()
@@ -150,4 +153,4 @@ class ImageAPI:
             except OSError:
                 pass
 
-        return {"success": True, "cancelled": False, "count": copied}
+        return {"success": copied > 0, "cancelled": False, "count": copied}
