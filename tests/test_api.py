@@ -436,6 +436,8 @@ class TestDeviceAPI:
             names = {d["name"] for d in devices}
             assert names == {"Pixel", "Nexus"}
         finally:
+            if 'api' in locals():
+                api.close()
             os.unlink(path)
 
     def test_init_reconnect_online_devices(self, mock_server):
@@ -458,6 +460,8 @@ class TestDeviceAPI:
             assert dev["status"] == "online"
             assert dev["latency"] is not None
         finally:
+            if 'api' in locals():
+                api.close()
             os.unlink(path)
 
     def test_add_device_persists_to_store(self):
@@ -477,6 +481,8 @@ class TestDeviceAPI:
             assert devices[d["id"]].name == "Pixel"
             store.close()
         finally:
+            if 'api' in locals():
+                api.close()
             os.unlink(path)
 
     def test_remove_device_deletes_from_store(self):
@@ -495,6 +501,8 @@ class TestDeviceAPI:
             assert store.load_all() == {}
             store.close()
         finally:
+            if 'api' in locals():
+                api.close()
             os.unlink(path)
 
     def test_on_state_change_persists_status(self, mock_server):
@@ -520,6 +528,8 @@ class TestDeviceAPI:
             assert devices[d["id"]].status == "offline"
             store.close()
         finally:
+            if 'api' in locals():
+                api.close()
             os.unlink(path)
 
     def test_api_without_db_path_works(self):

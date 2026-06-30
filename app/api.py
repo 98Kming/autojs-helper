@@ -1,5 +1,6 @@
 """暴露给前端 JS 的 Python 设备管理 API"""
 
+import sys
 import threading
 import uuid
 from dataclasses import dataclass
@@ -43,10 +44,27 @@ class DeviceInfo:
 class DeviceAPI:
     """设备管理 API，通过 window.pywebview.api 暴露给前端"""
 
-    def __init__(self):
+    def __init__(self, db_path: Optional[str] = None):
         self._devices: dict[str, DeviceInfo] = {}
         self._connections: dict[str, DeviceConnection] = {}
         self._lock = threading.RLock()
+        self._store = None
+
+        if db_path:
+            from app.store import DeviceStore
+            self._store = DeviceStore(db_path)
+            self._devices = self._store.load_all()
+            # 自动重连上次在线的设备
+            online_ids = self._store.get_online_ids()
+            for device_id in online_ids:
+                try:
+                    self.connect_device(device_id)
+                except Exception as e:
+                    print(f"[DeviceAPI] 自动重连失败 {device_id}: {e}", file=sys.stderr)
+                    if device_id in self._devices:
+                        self._devices[device_id].status = "offline"
+                        if self._store:
+                            self._store.update_status(device_id, "offline")
 
     # ---- CRUD ----
 
@@ -57,6 +75,8 @@ class DeviceAPI:
                 name=name, ip=ip, port=port,
             )
             self._devices[dev.id] = dev
+            if self._store:
+                self._store.insert(dev)
             return dev.to_dict()
 
     def remove_device(self, device_id: str) -> None:
@@ -66,6 +86,8 @@ class DeviceAPI:
                 return
             conn = self._connections.pop(device_id, None)
             del self._devices[device_id]
+            if self._store:
+                self._store.delete(device_id)
         if conn:
             conn.disconnect()
 
@@ -127,9 +149,17 @@ class DeviceAPI:
                 dev.status = "offline"
                 dev.latency = None
                 dev.online_duration = None
+                if self._store:
+                    self._store.update_status(device_id, "offline")
         if conn:
             conn.disconnect()
         return dev.to_dict() if dev else {}
+
+    def close(self):
+        """释放内部资源（如数据库连接）"""
+        if self._store:
+            self._store.close()
+            self._store = None
 
     # ---- 内部回调 ----
 
@@ -157,11 +187,17 @@ class DeviceAPI:
                     dev.resolution = info.get("resolution")
                     dev.autojs_version = info.get("autojsVersion")
                     dev.online_duration = info.get("uptime")
+                if self._store:
+                    self._store.update_status(device_id, "online")
             elif conn.state == ConnectionState.RECONNECTING:
                 dev.status = "reconnecting"
                 dev.reconnect_retry = conn.reconnect_retry
+                if self._store:
+                    self._store.update_status(device_id, "reconnecting")
             elif conn.state == ConnectionState.DISCONNECTED:
                 dev.status = "offline"
                 dev.latency = None
                 dev.online_duration = None
                 self._connections.pop(device_id, None)
+                if self._store:
+                    self._store.update_status(device_id, "offline")
