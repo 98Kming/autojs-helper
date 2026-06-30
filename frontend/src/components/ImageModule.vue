@@ -28,10 +28,17 @@
           @mousedown="onMouseDown"
           @mousemove="onMouseMove"
           @mouseup="onMouseUp"
-          @mouseleave="onMouseUp"
+          @mouseleave="onMouseLeave"
           @dblclick="resetView"
           draggable="false"
         />
+        <canvas v-show="magnifierEnabled && mouseOnImage"
+          ref="magnifierCanvasRef"
+          :width="MAGNIFIER_SIZE"
+          :height="MAGNIFIER_SIZE + 24"
+          style="position: fixed; pointer-events: none; z-index: 1000;
+            border: 2px solid rgba(255,255,255,0.8);
+            border-radius: 4px; box-shadow: 0 2px 12px rgba(0,0,0,0.3);" />
         <div class="info-bar" v-if="selectedImage">
           <div class="info-row">
             <label class="magnifier-toggle">
@@ -143,15 +150,26 @@ const params = reactive({
 const selectedImage = ref<ImageItem | null>(null)
 const MIN_ZOOM = 0.2
 const MAX_ZOOM = 10.0
+
+const MAGNIFIER_SIZE = 190
+const MAGNIFIER_ZOOM = 10
+const MAGNIFIER_OFFSET = 20
+
 const ZOOM_STEP = 1.15
 
 const zoomLevel = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
 const panOffset = ref({ x: 0, y: 0 })
 const magnifierEnabled = ref(false)
+const mouseOnImage = ref(false)
+const cursorPixel = ref({ x: 0, y: 0 })
+const cursorColor = ref('#000000')
+const magnifierCanvasRef = ref<HTMLCanvasElement | null>(null)
 const isDragging = ref(false)
 const dragStartPos = ref({ x: 0, y: 0 })
 const dragStartPan = ref({ x: 0, y: 0 })
+
+let sourceCanvas: HTMLCanvasElement | null = null
 
 const previewContainerRef = ref<HTMLElement | null>(null)
 const previewImgRef = ref<HTMLElement | null>(null)
@@ -194,6 +212,18 @@ function generatePlaceholder(name: string, w: number, h: number): string {
     ctx.fillText(line, w / 2, h / 2 - lineHeight / 2 + i * lineHeight)
   })
   return canvas.toDataURL()
+}
+
+function buildSourceCanvas(img: ImageItem) {
+  const image = new Image()
+  image.onload = () => {
+    sourceCanvas = document.createElement('canvas')
+    sourceCanvas.width = image.width
+    sourceCanvas.height = image.height
+    const ctx = sourceCanvas.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+  }
+  image.src = img.dataUrl
 }
 
 // ---- 缩放计算 ----
@@ -250,10 +280,46 @@ function onMouseDown(e: MouseEvent) {
 }
 
 function onMouseMove(e: MouseEvent) {
-  if (!isDragging.value) return
-  panOffset.value = {
-    x: dragStartPan.value.x + (e.clientX - dragStartPos.value.x),
-    y: dragStartPan.value.y + (e.clientY - dragStartPos.value.y),
+  // 拖拽逻辑
+  if (isDragging.value) {
+    panOffset.value = {
+      x: dragStartPan.value.x + (e.clientX - dragStartPos.value.x),
+      y: dragStartPan.value.y + (e.clientY - dragStartPos.value.y),
+    }
+    return
+  }
+
+  // 放大镜追踪
+  if (magnifierEnabled.value && selectedImage.value && sourceCanvas) {
+    const rect = previewContainerRef.value!.getBoundingClientRect()
+    const mx = e.clientX - rect.left
+    const my = e.clientY - rect.top
+    const tx = centerOffset.value.x + panOffset.value.x
+    const ty = centerOffset.value.y + panOffset.value.y
+    const px = Math.round((mx - tx) / zoomLevel.value)
+    const py = Math.round((my - ty) / zoomLevel.value)
+
+    if (px >= 0 && px < selectedImage.value.width && py >= 0 && py < selectedImage.value.height) {
+      cursorPixel.value = { x: px, y: py }
+      mouseOnImage.value = true
+
+      // 采样颜色
+      const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+      const [r, g, b] = srcCtx.getImageData(px, py, 1, 1).data
+      cursorColor.value = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase()
+
+      // 更新 Canvas 位置（相对于视口）
+      const canvas = magnifierCanvasRef.value!
+      canvas.style.left = `${e.clientX + MAGNIFIER_OFFSET}px`
+      canvas.style.top = `${e.clientY + MAGNIFIER_OFFSET}px`
+
+      // 绘制放大镜
+      drawMagnifier(px, py)
+    } else {
+      mouseOnImage.value = false
+    }
+  } else {
+    mouseOnImage.value = false
   }
 }
 
@@ -293,11 +359,77 @@ function applyZoomFromCenter(newZoom: number) {
   }
 }
 
+function drawMagnifier(px: number, py: number) {
+  const canvas = magnifierCanvasRef.value
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')!
+  const halfSource = Math.floor(MAGNIFIER_SIZE / (2 * MAGNIFIER_ZOOM))
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+  // 1. 绘制放大像素
+  const srcX = px - halfSource
+  const srcY = py - halfSource
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(
+    sourceCanvas!,
+    srcX, srcY, halfSource * 2 + 1, halfSource * 2 + 1,
+    0, 0, MAGNIFIER_SIZE, MAGNIFIER_SIZE
+  )
+
+  // 2. 像素网格
+  ctx.strokeStyle = 'rgba(128, 128, 128, 0.3)'
+  ctx.lineWidth = 1
+  for (let i = 0; i <= MAGNIFIER_SIZE; i += MAGNIFIER_ZOOM) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, MAGNIFIER_SIZE); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(MAGNIFIER_SIZE, i); ctx.stroke()
+  }
+
+  // 3. 红色十字准星
+  const cx = MAGNIFIER_SIZE / 2
+  const cy = MAGNIFIER_SIZE / 2
+  ctx.strokeStyle = 'rgba(255, 50, 50, 0.8)'
+  ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, MAGNIFIER_SIZE); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(MAGNIFIER_SIZE, cy); ctx.stroke()
+
+  // 4. 内发光白边
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(0, 0, MAGNIFIER_SIZE, MAGNIFIER_SIZE)
+
+  // 5. 底部信息栏
+  const infoY = MAGNIFIER_SIZE
+  ctx.fillStyle = 'rgba(0,0,0,0.8)'
+  ctx.fillRect(0, infoY, MAGNIFIER_SIZE, 24)
+
+  ctx.font = '10px Consolas, monospace'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = 'white'
+  ctx.fillText(`(${px}, ${py})`, 4, infoY + 12)
+
+  // 色块
+  ctx.fillStyle = cursorColor.value
+  ctx.fillRect(MAGNIFIER_SIZE - 62, infoY + 4, 16, 16)
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(MAGNIFIER_SIZE - 62, infoY + 4, 16, 16)
+
+  ctx.fillStyle = 'white'
+  ctx.fillText(cursorColor.value, MAGNIFIER_SIZE - 42, infoY + 12)
+}
+
+function onMouseLeave() {
+  isDragging.value = false
+  mouseOnImage.value = false
+}
+
 // ---- Watchers ----
 watch(selectedId, async (id) => {
   const img = images.find(i => i.id === id)
   if (img) {
     selectedImage.value = img
+    buildSourceCanvas(img)
     await nextTick()
     resetView()
   } else {
