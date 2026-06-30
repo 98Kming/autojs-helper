@@ -2,7 +2,7 @@
   <div class="work-area">
     <el-tabs v-model="activeTab" class="work-tabs">
       <el-tab-pane label="图像" name="image">
-        <div class="tab-placeholder">图像内容区</div>
+        <ImageModule />
       </el-tab-pane>
       <el-tab-pane label="代码" name="code">
         <div class="tab-placeholder">代码内容区</div>
@@ -13,6 +13,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import ImageModule from './ImageModule.vue'
 
 const activeTab = ref('image')
 </script>
