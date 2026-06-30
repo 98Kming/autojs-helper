@@ -12,6 +12,17 @@ declare global {
         get_device: (device_id: string) => Promise<Record<string, unknown> | null>
         connect_device: (device_id: string) => Promise<Record<string, unknown>>
         disconnect_device: (device_id: string) => Promise<Record<string, unknown>>
+
+        // 图片管理
+        list_images: () => Promise<{
+          id: string; name: string; time: string; width: number; height: number; dataUrl: string
+        }[]>
+        delete_images: (ids: string[]) => Promise<{
+          success: boolean; deleted: string[]; failed: { id: string; reason: string }[]
+        }>
+        download_images: (ids: string[]) => Promise<{
+          success: boolean; cancelled: boolean; count?: number; reason?: string
+        }>
       }
     }
   }
