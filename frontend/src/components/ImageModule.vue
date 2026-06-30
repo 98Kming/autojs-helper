@@ -3,18 +3,41 @@
     <!-- 左栏：图片列表 -->
     <div class="image-list">
       <div class="panel-header">
-        图片列表
-        <span class="count">{{ images.length }} 张</span>
+        <span>图片列表</span>
+        <span class="header-right">
+          <span class="count">{{ images.length }} 张</span>
+          <label class="select-all-label" v-if="images.length > 0">
+            <el-checkbox v-model="selectAll" size="small" /> 全选
+          </label>
+        </span>
       </div>
       <div class="list-items">
         <div v-for="img in images" :key="img.id"
           :class="['list-item', { active: selectedId === img.id }]"
           @click="selectedId = img.id">
-          <div class="item-name">📷 {{ img.name }}</div>
-          <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
+          <div class="item-row">
+            <el-checkbox size="small"
+              :checked="selectedIds.has(img.id)"
+              @click.stop="toggleSelect(img.id)" />
+            <div class="item-info">
+              <div class="item-name">📷 {{ img.name }}</div>
+              <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+
+        <!-- 批量操作栏 -->
+        <transition name="batch-slide">
+          <div v-if="batchVisible" class="batch-bar">
+            <div class="batch-label">已选 {{ selectedIds.size }} 张</div>
+            <div class="batch-buttons">
+              <el-button size="small" @click="batchDownload">下载</el-button>
+              <el-button size="small" type="danger" @click="batchDelete">删除</el-button>
+            </div>
+          </div>
+        </transition>
+      </div>
 
     <!-- 中栏：图片预览 -->
     <div class="image-preview">
@@ -108,6 +131,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 interface ImageItem {
   id: string
@@ -119,6 +143,17 @@ interface ImageItem {
 }
 
 const panelCollapsed = ref(false)
+// ---- 批量操作状态 ----
+const selectedIds = reactive(new Set<string>())
+const selectAll = computed({
+  get: () => images.length > 0 && selectedIds.size === images.length,
+  set: (val: boolean) => {
+    selectedIds.clear()
+    if (val) images.forEach(img => selectedIds.add(img.id))
+  },
+})
+const batchVisible = computed(() => selectedIds.size > 0)
+
 const selectedId = ref('1')
 const activeFn = ref('screenshot')
 
@@ -448,6 +483,87 @@ watch(selectedId, async (id) => {
   }
 })
 
+// ---- 批量操作 ----
+function toggleSelect(id: string) {
+  if (selectedIds.has(id)) {
+    selectedIds.delete(id)
+  } else {
+    selectedIds.add(id)
+  }
+  // 触发响应式更新（reactive Set 的变动需要重新赋值触发）
+  const _ = [...selectedIds]  // 仅用于触发响应式追踪
+}
+
+async function batchDelete() {
+  const ids = [...selectedIds]
+  if (ids.length === 0) return
+
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${ids.length} 张图片？此操作不可恢复。`,
+      '确认删除',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return // 用户取消
+  }
+
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const result = await api.delete_images(ids)
+      if (result.failed.length > 0) {
+        ElMessage.warning(`删除 ${result.deleted.length} 张成功，${result.failed.length} 张失败`)
+      } else {
+        ElMessage.success(`已删除 ${result.deleted.length} 张图片`)
+      }
+      const deletedSet = new Set(result.deleted)
+      for (let i = images.length - 1; i >= 0; i--) {
+        if (deletedSet.has(images[i].id)) {
+          images.splice(i, 1)
+        }
+      }
+    } catch (e) {
+      ElMessage.error('删除失败: ' + String(e))
+    }
+  } else {
+    const deleteSet = new Set(ids)
+    for (let i = images.length - 1; i >= 0; i--) {
+      if (deleteSet.has(images[i].id)) {
+        images.splice(i, 1)
+      }
+    }
+    ElMessage.success(`已删除 ${ids.length} 张图片（本地模式）`)
+  }
+
+  selectedIds.clear()
+  if (selectedImage.value && ids.includes(selectedImage.value.id)) {
+    selectedImage.value = null
+  }
+}
+
+async function batchDownload() {
+  const ids = [...selectedIds]
+  if (ids.length === 0) return
+
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const result = await api.download_images(ids)
+      if (result.cancelled) return
+      if (result.success) {
+        ElMessage.success(`已下载 ${result.count} 张图片`)
+      } else {
+        ElMessage.error(result.reason || '下载失败')
+      }
+    } catch (e) {
+      ElMessage.error('下载失败: ' + String(e))
+    }
+  } else {
+    ElMessage.info('下载功能需要 pywebview 环境')
+  }
+}
+
 // ---- 生命周期 ----
 let resizeObs: ResizeObserver | null = null
 
@@ -518,6 +634,41 @@ onBeforeUnmount(() => {
 
 .item-name { font-size: 12px; font-weight: 500; color: var(--el-text-color-primary); }
 .item-meta { font-size: 10px; color: var(--el-text-color-disabled); margin-top: 2px; }
+
+/* 批量操作 */
+.header-right { display: flex; align-items: center; gap: 8px; }
+
+.select-all-label {
+  font-size: 11px; font-weight: 400; cursor: pointer;
+  display: flex; align-items: center; gap: 2px;
+}
+
+.item-row {
+  display: flex; align-items: center; gap: 6px;
+}
+
+.item-info { flex: 1; min-width: 0; }
+
+.item-row .item-name { font-size: 12px; font-weight: 500; color: var(--el-text-color-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-row .item-meta { font-size: 10px; color: var(--el-text-color-disabled); margin-top: 2px; }
+
+.batch-bar {
+  border-top: 1px solid var(--el-border-color-light);
+  padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--el-bg-color);
+}
+.batch-label {
+  color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); font-weight: 600;
+}
+.batch-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.batch-slide-enter-active, .batch-slide-leave-active {
+  transition: all 0.2s ease;
+}
+.batch-slide-enter-from, .batch-slide-leave-to {
+  opacity: 0; transform: translateY(100%);
+}
 
 /* 中栏：图片预览 */
 .image-preview {
