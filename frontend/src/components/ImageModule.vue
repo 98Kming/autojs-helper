@@ -32,12 +32,25 @@
           @dblclick="resetView"
           draggable="false"
         />
-      </div>
-      <div class="zoom-controls">
-        <span class="zoom-btn" @click="zoomOut">−</span>
-        <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
-        <span class="zoom-btn" @click="zoomIn">+</span>
-        <span class="zoom-btn" @click="resetView">⊡</span>
+        <div class="info-bar" v-if="selectedImage">
+          <div class="info-row">
+            <label class="magnifier-toggle">
+              <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
+            </label>
+            <span class="size-info">
+              原图 {{ selectedImage.width }}×{{ selectedImage.height }}
+              <span v-if="zoomLevel !== 1" class="scaled-size">
+                缩放 {{ Math.round(selectedImage.width * zoomLevel) }}×{{ Math.round(selectedImage.height * zoomLevel) }}
+              </span>
+            </span>
+          </div>
+          <div class="info-row zoom-row">
+            <button class="zoom-btn" @click="zoomOut" :disabled="zoomLevel <= MIN_ZOOM">−</button>
+            <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
+            <button class="zoom-btn" @click="zoomIn" :disabled="zoomLevel >= MAX_ZOOM">+</button>
+            <button class="zoom-btn fit-btn" @click="resetView" title="适应窗口">⊡</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -128,11 +141,17 @@ const params = reactive({
 
 // ---- 图片预览状态 ----
 const selectedImage = ref<ImageItem | null>(null)
+const MIN_ZOOM = 0.2
+const MAX_ZOOM = 10.0
+const ZOOM_STEP = 1.15
+
 const zoomLevel = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
+const panOffset = ref({ x: 0, y: 0 })
+const magnifierEnabled = ref(false)
 const isDragging = ref(false)
-const dragStart = ref({ x: 0, y: 0 })
-const dragOffset = ref({ x: 0, y: 0 })
+const dragStartPos = ref({ x: 0, y: 0 })
+const dragStartPan = ref({ x: 0, y: 0 })
 
 const previewContainerRef = ref<HTMLElement | null>(null)
 const previewImgRef = ref<HTMLElement | null>(null)
@@ -146,7 +165,7 @@ const fitZoomValue = computed(() => {
 
 // 图片变换样式（transform-origin: 0 0）
 const imgStyle = computed(() => ({
-  transform: `translate(${centerOffset.value.x}px, ${centerOffset.value.y}px) scale(${zoomLevel.value})`,
+  transform: `translate(${centerOffset.value.x + panOffset.value.x}px, ${centerOffset.value.y + panOffset.value.y}px) scale(${zoomLevel.value})`,
   cursor: isDragging.value ? 'grabbing' : 'grab',
 }))
 
@@ -191,38 +210,50 @@ function resetView() {
   const fit = fitZoomValue.value
   if (fit > 0) {
     zoomLevel.value = fit
+    panOffset.value = { x: 0, y: 0 }
     centerOffset.value = calcCenterOffset(fit)
   }
 }
 
 // ---- 事件处理 ----
 function onWheel(e: WheelEvent) {
-  const oldZoom = zoomLevel.value
-  const delta = -e.deltaY * 0.001
-  const newZoom = Math.max(0.1, Math.min(10, oldZoom + delta))
+  if (!selectedImage.value) return
+  const factor = e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP
+  const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoomLevel.value * factor))
+  if (newZoom === zoomLevel.value) return
+
   const rect = previewContainerRef.value!.getBoundingClientRect()
   const mx = e.clientX - rect.left
   const my = e.clientY - rect.top
-  const ratio = newZoom / oldZoom
-  centerOffset.value = {
-    x: mx - (mx - centerOffset.value.x) * ratio,
-    y: my - (my - centerOffset.value.y) * ratio,
-  }
+
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const pixelX = (mx - tx) / zoomLevel.value
+  const pixelY = (my - ty) / zoomLevel.value
+
   zoomLevel.value = newZoom
+  centerOffset.value = calcCenterOffset(newZoom)
+
+  const newTx = centerOffset.value.x + panOffset.value.x
+  const newTy = centerOffset.value.y + panOffset.value.y
+  panOffset.value = {
+    x: panOffset.value.x + (mx - pixelX * newZoom - newTx),
+    y: panOffset.value.y + (my - pixelY * newZoom - newTy),
+  }
 }
 
 function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
   isDragging.value = true
-  dragStart.value = { x: e.clientX, y: e.clientY }
-  dragOffset.value = { ...centerOffset.value }
+  dragStartPos.value = { x: e.clientX, y: e.clientY }
+  dragStartPan.value = { ...panOffset.value }
 }
 
 function onMouseMove(e: MouseEvent) {
   if (!isDragging.value) return
-  centerOffset.value = {
-    x: dragOffset.value.x + (e.clientX - dragStart.value.x),
-    y: dragOffset.value.y + (e.clientY - dragStart.value.y),
+  panOffset.value = {
+    x: dragStartPan.value.x + (e.clientX - dragStartPos.value.x),
+    y: dragStartPan.value.y + (e.clientY - dragStartPos.value.y),
   }
 }
 
@@ -231,33 +262,35 @@ function onMouseUp() {
 }
 
 function zoomIn() {
-  if (!previewContainerRef.value) return
-  const oldZoom = zoomLevel.value
-  const newZoom = Math.min(10, oldZoom * 1.2)
-  const rect = previewContainerRef.value.getBoundingClientRect()
-  const mx = rect.width / 2
-  const my = rect.height / 2
-  const ratio = newZoom / oldZoom
-  centerOffset.value = {
-    x: mx - (mx - centerOffset.value.x) * ratio,
-    y: my - (my - centerOffset.value.y) * ratio,
-  }
-  zoomLevel.value = newZoom
+  const newZoom = Math.min(MAX_ZOOM, zoomLevel.value + 0.15)
+  applyZoomFromCenter(newZoom)
 }
 
 function zoomOut() {
-  if (!previewContainerRef.value) return
-  const oldZoom = zoomLevel.value
-  const newZoom = Math.max(0.1, oldZoom / 1.2)
-  const rect = previewContainerRef.value.getBoundingClientRect()
-  const mx = rect.width / 2
-  const my = rect.height / 2
-  const ratio = newZoom / oldZoom
-  centerOffset.value = {
-    x: mx - (mx - centerOffset.value.x) * ratio,
-    y: my - (my - centerOffset.value.y) * ratio,
-  }
+  const newZoom = Math.max(MIN_ZOOM, zoomLevel.value - 0.15)
+  applyZoomFromCenter(newZoom)
+}
+
+function applyZoomFromCenter(newZoom: number) {
+  if (!selectedImage.value || newZoom === zoomLevel.value) return
+  const container = previewContainerRef.value!
+  const mx = container.clientWidth / 2
+  const my = container.clientHeight / 2
+
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const pixelX = (mx - tx) / zoomLevel.value
+  const pixelY = (my - ty) / zoomLevel.value
+
   zoomLevel.value = newZoom
+  centerOffset.value = calcCenterOffset(newZoom)
+
+  const newTx = centerOffset.value.x + panOffset.value.x
+  const newTy = centerOffset.value.y + panOffset.value.y
+  panOffset.value = {
+    x: panOffset.value.x + (mx - pixelX * newZoom - newTx),
+    y: panOffset.value.y + (my - pixelY * newZoom - newTy),
+  }
 }
 
 // ---- Watchers ----
@@ -369,16 +402,30 @@ onBeforeUnmount(() => {
   -webkit-user-drag: none;
 }
 
-.zoom-controls {
-  position: absolute; bottom: 12px; right: 12px;
-  background: var(--el-bg-color); border-radius: 6px; padding: 4px 8px;
-  display: flex; gap: 8px; align-items: center; font-size: 13px;
-  color: var(--el-text-color-secondary);
-  border: 1px solid var(--el-border-color-light);
+.info-bar {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: var(--el-bg-color);
+  border-top: 1px solid var(--el-border-color-light);
+  padding: 4px 12px;
+  font-size: 12px;
+  z-index: 10;
 }
-.zoom-btn { cursor: pointer; line-height: 1; }
-.zoom-btn:hover { color: var(--el-color-primary); }
-.zoom-label { font-size: 12px; min-width: 36px; text-align: center; }
+.info-row { display: flex; align-items: center; justify-content: space-between; height: 22px; }
+.size-info { color: var(--el-text-color-secondary); }
+.scaled-size { margin-left: 8px; color: var(--el-color-primary); }
+.zoom-row { justify-content: center; gap: 8px; }
+.zoom-btn {
+  border: 1px solid var(--el-border-color-light);
+  background: var(--el-fill-color);
+  border-radius: 4px;
+  padding: 0 8px; height: 20px; line-height: 20px;
+  cursor: pointer; font-size: 13px; color: var(--el-text-color-primary);
+  transition: all 0.15s;
+}
+.zoom-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.zoom-btn:hover:not(:disabled) { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.zoom-label { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
+.fit-btn { font-size: 14px; }
 
 /* 右栏：功能面板 */
 .function-panel {
