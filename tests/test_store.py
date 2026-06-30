@@ -1,6 +1,7 @@
 """DeviceStore SQLite 持久化测试"""
 import pytest
 from app.store import DeviceStore
+from app.api import DeviceInfo
 
 
 class TestDeviceStore:
@@ -137,5 +138,4 @@ class TestDeviceStore:
 
 def _make_device(dev_id, name, ip, port, status):
     """构造一个 DeviceInfo 用于测试"""
-    from app.api import DeviceInfo
     return DeviceInfo(id=dev_id, name=name, ip=ip, port=port, status=status)

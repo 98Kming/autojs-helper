@@ -176,6 +176,32 @@ export function useDevices() {
     clearSelection()
   }
 
+  // ---- 初始加载 ----
+
+  async function loadDevices() {
+    if (!isPywebviewAvailable()) return
+    const api = window.pywebview!.api!
+    try {
+      const list = await api.list_devices() as Record<string, unknown>[]
+      devices.value = list.map(remote => ({
+        id: remote.id as string,
+        name: remote.name as string,
+        ip: remote.ip as string,
+        port: remote.port as number,
+        status: (remote.status as DeviceStatus) || 'offline',
+        latency: (remote.latency as number) ?? null,
+        resolution: (remote.resolution as string) ?? null,
+        autojsVersion: (remote.autojsVersion as string) ?? null,
+        onlineDuration: (remote.onlineDuration as number) ?? null,
+        reconnectRetry: (remote.reconnectRetry as number) ?? 0,
+        reconnectMax: (remote.reconnectMax as number) ?? 10,
+        autoReconnect: (remote.autoReconnect as boolean) ?? true,
+      }))
+    } catch (e) {
+      console.error('[loadDevices] error:', e)
+    }
+  }
+
   // ---- 状态轮询 ----
   function startPolling(intervalMs = 3000) {
     stopPolling()
@@ -216,7 +242,7 @@ export function useDevices() {
     devices, selectedIds,
     onlineCount, hasSelection,
     addDevice, syncAddDevice, updateStatus, removeDevice, updateDevice,
-    connectDevice, disconnectDevice,
+    connectDevice, disconnectDevice, loadDevices,
     toggleSelect, selectAll, clearSelection,
     batchConnect, batchDisconnect, batchRemove,
     startPolling, stopPolling,

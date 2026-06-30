@@ -12,7 +12,7 @@ function toggleCollapse() { collapsed.value = !collapsed.value }
 const {
   devices, selectedIds, hasSelection,
   addDevice, syncAddDevice, removeDevice,
-  connectDevice, disconnectDevice,
+  connectDevice, disconnectDevice, loadDevices,
   toggleSelect, selectAll, clearSelection,
   batchConnect, batchDisconnect, batchRemove,
   startPolling, stopPolling,
@@ -22,8 +22,23 @@ const {
 const showAddDialog = ref(false)
 const newDevice = ref<DeviceForm>({ name: '', ip: '', port: 9319 })
 
-// 轮询同步后端状态变化（心跳、重连等）
-onMounted(() => startPolling(3000))
+// 等待 pywebview JS bridge 注入后加载设备列表并启动轮询
+onMounted(async () => {
+  if (!window.pywebview?.api) {
+    // pywebview 还在异步注入 bridge，等 pywebviewready 事件或超时
+    await Promise.race([
+      new Promise<void>(resolve => {
+        const handler = () => { window.removeEventListener('pywebviewready', handler); resolve() }
+        window.addEventListener('pywebviewready', handler)
+      }),
+      new Promise(resolve => setTimeout(resolve, 3000)), // 3 秒超时
+    ])
+  }
+  if (window.pywebview?.api) {
+    await loadDevices()
+    startPolling(3000)
+  }
+})
 onUnmounted(() => stopPolling())
 
 // 选中设备的在线/离线计数

@@ -444,6 +444,7 @@ class TestDeviceAPI:
         """初始化时对上次在线设备自动重连"""
         import tempfile
         import os
+        import time
         fd, path = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         try:
@@ -454,9 +455,14 @@ class TestDeviceAPI:
             store.close()
 
             api = DeviceAPI(db_path=path)
-            dev = api.get_device("d1")
+            # 等异步重连完成
+            dev = None
+            for _ in range(30):
+                dev = api.get_device("d1")
+                if dev and dev["status"] == "online":
+                    break
+                time.sleep(0.1)
             assert dev is not None
-            # 自动重连后应变为 online
             assert dev["status"] == "online"
             assert dev["latency"] is not None
         finally:

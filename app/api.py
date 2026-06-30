@@ -51,20 +51,22 @@ class DeviceAPI:
         self._store = None
 
         if db_path:
-            from app.store import DeviceStore
-            self._store = DeviceStore(db_path)
-            self._devices = self._store.load_all()
-            # 自动重连上次在线的设备
-            online_ids = self._store.get_online_ids()
-            for device_id in online_ids:
-                try:
-                    self.connect_device(device_id)
-                except Exception as e:
-                    print(f"[DeviceAPI] 自动重连失败 {device_id}: {e}", file=sys.stderr)
-                    if device_id in self._devices:
-                        self._devices[device_id].status = "offline"
-                        if self._store:
-                            self._store.update_status(device_id, "offline")
+            try:
+                from app.store import DeviceStore
+                self._store = DeviceStore(db_path)
+                self._devices = self._store.load_all()
+                online_ids = self._store.get_online_ids()
+            except Exception as e:
+                print(f"[DeviceAPI] 持久化初始化失败，降级到内存模式: {e}", file=sys.stderr)
+                online_ids = []
+
+            # 后台自动重连，不阻塞启动
+            if online_ids:
+                threading.Thread(
+                    target=self._auto_reconnect_online,
+                    args=(online_ids,),
+                    daemon=True,
+                ).start()
 
     # ---- CRUD ----
 
@@ -160,6 +162,22 @@ class DeviceAPI:
         if self._store:
             self._store.close()
             self._store = None
+
+    def _auto_reconnect_online(self, online_ids: list[str]) -> None:
+        """后台重连上次在线的设备"""
+        for device_id in online_ids:
+            try:
+                self.connect_device(device_id)
+            except ConnectionError:
+                if self._store:
+                    self._store.update_status(device_id, "offline")
+            except Exception as e:
+                print(f"[DeviceAPI] 自动重连异常 {device_id}: {e}", file=sys.stderr)
+                with self._lock:
+                    if device_id in self._devices:
+                        self._devices[device_id].status = "offline"
+                if self._store:
+                    self._store.update_status(device_id, "offline")
 
     # ---- 内部回调 ----
 

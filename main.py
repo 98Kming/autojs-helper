@@ -17,9 +17,14 @@ def get_frontend_url():
 
 
 def main():
-    db_dir = Path.home() / ".autojs-helper"
-    db_dir.mkdir(parents=True, exist_ok=True)
-    db_path = str(db_dir / "devices.db")
+    db_path = None
+    try:
+        db_dir = Path.home() / ".autojs-helper"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        db_path = str(db_dir / "devices.db")
+    except Exception as e:
+        print(f"[main] 无法创建数据库目录，以降级内存模式运行: {e}", file=sys.stderr)
+
     api = DeviceAPI(db_path=db_path)
     url = get_frontend_url()
     window = webview.create_window(
@@ -31,6 +36,7 @@ def main():
         min_size=(900, 600),
     )
     webview.start(debug="--debug" in sys.argv)
+    api.close()
 
 
 if __name__ == "__main__":
