@@ -35,12 +35,25 @@
           @mouseup="onMouseUp"
           @mouseleave="onMouseLeave"
           @dblclick.prevent="resetZoom">
-      </div>
-      <div class="zoom-controls">
-        <span class="zoom-btn">−</span>
-        <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
-        <span class="zoom-btn">+</span>
-        <span class="zoom-btn">⊡</span>
+        <div class="info-bar" v-if="selectedImage">
+          <div class="info-row">
+            <label class="magnifier-toggle">
+              <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
+            </label>
+            <span class="size-info">
+              原图 {{ selectedImage.width }}×{{ selectedImage.height }}
+              <span v-if="zoomLevel !== 1" class="scaled-size">
+                缩放 {{ Math.round(selectedImage.width * zoomLevel) }}×{{ Math.round(selectedImage.height * zoomLevel) }}
+              </span>
+            </span>
+          </div>
+          <div class="info-row zoom-row">
+            <button class="zoom-btn" @click="zoomOut" :disabled="zoomLevel <= MIN_ZOOM">−</button>
+            <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
+            <button class="zoom-btn" @click="zoomIn" :disabled="zoomLevel >= MAX_ZOOM">+</button>
+            <button class="zoom-btn fit-btn" @click="resetZoom" title="适应窗口">⊡</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -166,6 +179,11 @@ const zoomLevel = ref(1)
 const fitZoomValue = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
 const panOffset = ref({ x: 0, y: 0 })
+const magnifierEnabled = ref(false)
+
+const MIN_ZOOM = 0.2
+const MAX_ZOOM = 10.0
+const ZOOM_STEP = 1.15
 
 // 计算居中偏移
 function calcCenterOffset(z: number): { x: number, y: number } {
@@ -226,12 +244,74 @@ onMounted(() => {
 onUnmounted(() => { resizeObs?.disconnect() })
 
 // 占位函数 — 后续任务实现
-function onWheel(e: WheelEvent) {}
 function onMouseDown(e: MouseEvent) {}
 function onMouseMove(e: MouseEvent) {}
 function onMouseUp(e: MouseEvent) {}
 function onMouseLeave() {}
-function resetZoom() {}
+
+function onWheel(e: WheelEvent) {
+  if (!selectedImage.value) return
+  const factor = e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP
+  const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoomLevel.value * factor))
+  if (newZoom === zoomLevel.value) return
+
+  const rect = previewContainerRef.value!.getBoundingClientRect()
+  const mx = e.clientX - rect.left
+  const my = e.clientY - rect.top
+
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const pixelX = (mx - tx) / zoomLevel.value
+  const pixelY = (my - ty) / zoomLevel.value
+
+  zoomLevel.value = newZoom
+  centerOffset.value = calcCenterOffset(newZoom)
+
+  const newTx = centerOffset.value.x + panOffset.value.x
+  const newTy = centerOffset.value.y + panOffset.value.y
+  const targetX = mx - pixelX * newZoom
+  const targetY = my - pixelY * newZoom
+  panOffset.value = {
+    x: panOffset.value.x + (targetX - newTx),
+    y: panOffset.value.y + (targetY - newTy),
+  }
+}
+
+function zoomIn() {
+  const newZoom = Math.min(MAX_ZOOM, zoomLevel.value + 0.15)
+  applyZoomFromCenter(newZoom)
+}
+
+function zoomOut() {
+  const newZoom = Math.max(MIN_ZOOM, zoomLevel.value - 0.15)
+  applyZoomFromCenter(newZoom)
+}
+
+function resetZoom() {
+  resetView()
+}
+
+function applyZoomFromCenter(newZoom: number) {
+  if (!selectedImage.value || newZoom === zoomLevel.value) return
+  const container = previewContainerRef.value!
+  const mx = container.clientWidth / 2
+  const my = container.clientHeight / 2
+
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const pixelX = (mx - tx) / zoomLevel.value
+  const pixelY = (my - ty) / zoomLevel.value
+
+  zoomLevel.value = newZoom
+  centerOffset.value = calcCenterOffset(newZoom)
+
+  const newTx = centerOffset.value.x + panOffset.value.x
+  const newTy = centerOffset.value.y + panOffset.value.y
+  panOffset.value = {
+    x: panOffset.value.x + (mx - pixelX * newZoom - newTx),
+    y: panOffset.value.y + (my - pixelY * newZoom - newTy),
+  }
+}
 
 const functions = [
   { key: 'screenshot', label: '截图', icon: '📸' },
@@ -311,16 +391,29 @@ const params = reactive({
   image-rendering: auto;
 }
 
-.zoom-controls {
-  position: absolute; bottom: 12px; right: 12px;
-  background: var(--el-bg-color); border-radius: 6px; padding: 4px 8px;
-  display: flex; gap: 8px; align-items: center; font-size: 13px;
-  color: var(--el-text-color-secondary);
-  border: 1px solid var(--el-border-color-light);
+.info-bar {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: var(--el-bg-color);
+  border-top: 1px solid var(--el-border-color-light);
+  padding: 4px 12px;
+  font-size: 12px;
+  z-index: 10;
 }
-.zoom-btn { cursor: pointer; line-height: 1; }
-.zoom-btn:hover { color: var(--el-color-primary); }
-.zoom-label { font-size: 12px; min-width: 36px; text-align: center; }
+.info-row { display: flex; align-items: center; justify-content: space-between; height: 22px; }
+.size-info { color: var(--el-text-color-secondary); }
+.scaled-size { margin-left: 8px; color: var(--el-color-primary); }
+.zoom-row { justify-content: center; gap: 8px; }
+.zoom-btn {
+  border: 1px solid var(--el-border-color-light);
+  background: var(--el-fill-color);
+  border-radius: 4px;
+  padding: 0 8px; height: 20px; line-height: 20px;
+  cursor: pointer; font-size: 13px; color: var(--el-text-color-primary);
+}
+.zoom-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.zoom-btn:hover:not(:disabled) { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.zoom-label { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
+.fit-btn { font-size: 14px; }
 
 /* 右栏：功能面板 */
 .function-panel {
