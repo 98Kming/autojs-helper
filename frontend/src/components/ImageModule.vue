@@ -11,7 +11,7 @@
           :class="['list-item', { active: selectedId === img.id }]"
           @click="selectedId = img.id">
           <div class="item-name">📷 {{ img.name }}</div>
-          <div class="item-meta">{{ img.resolution }} · {{ img.time }}</div>
+          <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
         </div>
       </div>
     </div>
@@ -114,7 +114,6 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 interface ImageItem {
   id: string
   name: string
-  resolution: string
   time: string
   width: number
   height: number
@@ -126,9 +125,9 @@ const selectedId = ref('1')
 const activeFn = ref('screenshot')
 
 const images = reactive<ImageItem[]>([
-  { id: '1', name: 'screenshot_01.png', resolution: '1920×1080', time: '今天 14:30', width: 1920, height: 1080, dataUrl: '' },
-  { id: '2', name: 'screenshot_02.png', resolution: '1920×1080', time: '今天 14:28', width: 1920, height: 1080, dataUrl: '' },
-  { id: '3', name: 'screenshot_03.png', resolution: '1280×720', time: '昨天 09:15', width: 1280, height: 720, dataUrl: '' },
+  { id: '1', name: 'screenshot_01.png', time: '今天 14:30', width: 1920, height: 1080, dataUrl: '' },
+  { id: '2', name: 'screenshot_02.png', time: '今天 14:28', width: 1920, height: 1080, dataUrl: '' },
+  { id: '3', name: 'screenshot_03.png', time: '昨天 09:15', width: 1280, height: 720, dataUrl: '' },
 ])
 
 const functions = [
