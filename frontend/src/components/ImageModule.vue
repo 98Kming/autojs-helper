@@ -40,23 +40,21 @@
             border: 2px solid rgba(255,255,255,0.8);
             border-radius: 4px; box-shadow: 0 2px 12px rgba(0,0,0,0.3);" />
         <div class="info-bar" v-if="selectedImage">
-          <div class="info-row">
-            <label class="magnifier-toggle">
-              <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
-            </label>
-            <span class="size-info">
-              原图 {{ selectedImage.width }}×{{ selectedImage.height }}
-              <span v-if="zoomLevel !== 1" class="scaled-size">
-                缩放 {{ Math.round(selectedImage.width * zoomLevel) }}×{{ Math.round(selectedImage.height * zoomLevel) }}
-              </span>
+          <label class="magnifier-toggle">
+            <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
+          </label>
+          <span class="size-info">
+            原图 {{ selectedImage.width }}×{{ selectedImage.height }}
+            <span v-if="zoomLevel !== 1" class="scaled-size">
+              缩放 {{ Math.round(selectedImage.width * zoomLevel) }}×{{ Math.round(selectedImage.height * zoomLevel) }}
             </span>
-          </div>
-          <div class="info-row zoom-row">
+          </span>
+          <span class="zoom-controls">
             <button class="zoom-btn" @click="zoomOut" :disabled="zoomLevel <= MIN_ZOOM">−</button>
             <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
             <button class="zoom-btn" @click="zoomIn" :disabled="zoomLevel >= MAX_ZOOM">+</button>
             <button class="zoom-btn fit-btn" @click="resetView" title="适应窗口">⊡</button>
-          </div>
+          </span>
         </div>
       </div>
     </div>
@@ -159,11 +157,12 @@ const ZOOM_STEP = 1.15
 const zoomLevel = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
 const panOffset = ref({ x: 0, y: 0 })
-const magnifierEnabled = ref(false)
+const magnifierEnabled = ref(true)
 const mouseOnImage = ref(false)
 const cursorPixel = ref({ x: 0, y: 0 })
 const cursorColor = ref('#000000')
 const magnifierCanvasRef = ref<HTMLCanvasElement | null>(null)
+const lastMousePos = ref({ x: 0, y: 0 })
 const isDragging = ref(false)
 const dragStartPos = ref({ x: 0, y: 0 })
 const dragStartPan = ref({ x: 0, y: 0 })
@@ -244,6 +243,38 @@ function resetView() {
   }
 }
 
+// ---- 放大镜 ----
+function tryShowMagnifier(clientX: number, clientY: number) {
+  if (!magnifierEnabled.value || !selectedImage.value || !sourceCanvas) {
+    mouseOnImage.value = false
+    return
+  }
+  const rect = previewContainerRef.value!.getBoundingClientRect()
+  const mx = clientX - rect.left
+  const my = clientY - rect.top
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const px = Math.round((mx - tx) / zoomLevel.value)
+  const py = Math.round((my - ty) / zoomLevel.value)
+
+  if (px >= 0 && px < selectedImage.value.width && py >= 0 && py < selectedImage.value.height) {
+    cursorPixel.value = { x: px, y: py }
+    mouseOnImage.value = true
+
+    const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+    const [r, g, b] = srcCtx.getImageData(px, py, 1, 1).data
+    cursorColor.value = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase()
+
+    const canvas = magnifierCanvasRef.value!
+    canvas.style.left = `${clientX + MAGNIFIER_OFFSET}px`
+    canvas.style.top = `${clientY + MAGNIFIER_OFFSET}px`
+
+    drawMagnifier(px, py)
+  } else {
+    mouseOnImage.value = false
+  }
+}
+
 // ---- 事件处理 ----
 function onWheel(e: WheelEvent) {
   if (!selectedImage.value) return
@@ -279,6 +310,9 @@ function onMouseDown(e: MouseEvent) {
 }
 
 function onMouseMove(e: MouseEvent) {
+  // 记录光标位置
+  lastMousePos.value = { x: e.clientX, y: e.clientY }
+
   // 拖拽逻辑
   if (isDragging.value) {
     panOffset.value = {
@@ -289,37 +323,7 @@ function onMouseMove(e: MouseEvent) {
   }
 
   // 放大镜追踪
-  if (magnifierEnabled.value && selectedImage.value && sourceCanvas) {
-    const rect = previewContainerRef.value!.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    const tx = centerOffset.value.x + panOffset.value.x
-    const ty = centerOffset.value.y + panOffset.value.y
-    const px = Math.round((mx - tx) / zoomLevel.value)
-    const py = Math.round((my - ty) / zoomLevel.value)
-
-    if (px >= 0 && px < selectedImage.value.width && py >= 0 && py < selectedImage.value.height) {
-      cursorPixel.value = { x: px, y: py }
-      mouseOnImage.value = true
-
-      // 采样颜色
-      const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
-      const [r, g, b] = srcCtx.getImageData(px, py, 1, 1).data
-      cursorColor.value = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase()
-
-      // 更新 Canvas 位置（相对于视口）
-      const canvas = magnifierCanvasRef.value!
-      canvas.style.left = `${e.clientX + MAGNIFIER_OFFSET}px`
-      canvas.style.top = `${e.clientY + MAGNIFIER_OFFSET}px`
-
-      // 绘制放大镜
-      drawMagnifier(px, py)
-    } else {
-      mouseOnImage.value = false
-    }
-  } else {
-    mouseOnImage.value = false
-  }
+  tryShowMagnifier(e.clientX, e.clientY)
 }
 
 function onMouseUp() {
@@ -424,6 +428,14 @@ function onMouseLeave() {
 }
 
 // ---- Watchers ----
+watch(magnifierEnabled, (enabled) => {
+  if (enabled) {
+    tryShowMagnifier(lastMousePos.value.x, lastMousePos.value.y)
+  } else {
+    mouseOnImage.value = false
+  }
+})
+
 watch(selectedId, async (id) => {
   const img = images.find(i => i.id === id)
   if (img) {
@@ -448,6 +460,7 @@ onMounted(async () => {
   const initialImg = images.find(i => i.id === selectedId.value)
   if (initialImg) {
     selectedImage.value = initialImg
+    buildSourceCanvas(initialImg)
   }
   await nextTick()
   // 初始自适应缩放
@@ -537,20 +550,20 @@ onBeforeUnmount(() => {
   position: absolute; bottom: 0; left: 0; right: 0;
   background: var(--el-bg-color);
   border-top: 1px solid var(--el-border-color-light);
-  padding: 4px 12px;
-  font-size: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
   z-index: 10;
+  display: flex; align-items: center; justify-content: flex-end; gap: 12px;
 }
-.info-row { display: flex; align-items: center; justify-content: space-between; height: 22px; }
-.size-info { color: var(--el-text-color-secondary); }
-.scaled-size { margin-left: 8px; color: var(--el-color-primary); }
-.zoom-row { justify-content: center; gap: 8px; }
+.size-info { color: var(--el-text-color-secondary); white-space: nowrap; }
+.scaled-size { margin-left: 4px; color: var(--el-color-primary); }
+.zoom-controls { display: flex; align-items: center; gap: 4px; }
 .zoom-btn {
   border: 1px solid var(--el-border-color-light);
   background: var(--el-fill-color);
-  border-radius: 4px;
-  padding: 0 8px; height: 20px; line-height: 20px;
-  cursor: pointer; font-size: 13px; color: var(--el-text-color-primary);
+  border-radius: 3px;
+  padding: 0 6px; height: 18px; line-height: 18px;
+  cursor: pointer; font-size: 12px; color: var(--el-text-color-primary);
   transition: all 0.15s;
 }
 .zoom-btn:disabled { opacity: 0.4; cursor: not-allowed; }
