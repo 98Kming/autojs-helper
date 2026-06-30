@@ -1,0 +1,153 @@
+"""暴露给前端 JS 的图片管理 API"""
+
+import os
+import struct
+import shutil
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+import webview
+
+
+class ImageAPI:
+    """图片管理 API，通过 window.pywebview.api 暴露给前端"""
+
+    def __init__(self, image_dir: Optional[str] = None):
+        self._image_dir = image_dir or str(Path.home() / ".autojs-helper" / "images")
+        os.makedirs(self._image_dir, exist_ok=True)
+
+    @staticmethod
+    def _get_image_dimensions(fpath: str) -> tuple[int, int]:
+        """用标准库解析图片文件头获取宽高，失败返回 (0, 0)"""
+        try:
+            with open(fpath, 'rb') as f:
+                header = f.read(32)
+                if header[:8] == b'\x89PNG\r\n\x1a\n':
+                    w, h = struct.unpack('>II', header[16:24])
+                    return w, h
+                if header[:2] == b'\xff\xd8':
+                    f.seek(2)
+                    while True:
+                        chunk = f.read(4)
+                        if len(chunk) < 4:
+                            break
+                        marker, length = struct.unpack('>HH', chunk)
+                        if marker in (0xffc0, 0xffc1, 0xffc2):
+                            data = f.read(length - 2)
+                            h, w = struct.unpack('>HH', data[1:5])
+                            return w, h
+                        f.seek(length - 2, 1)
+                if header[:2] == b'BM':
+                    w, h = struct.unpack('<II', header[18:26])
+                    return w, abs(h)
+                if header[:3] == b'GIF':
+                    w, h = struct.unpack('<HH', header[6:10])
+                    return w, h
+        except Exception:
+            pass
+        return 0, 0
+
+    def _scan_images(self) -> list[dict]:
+        """扫描图片目录，返回 ImageItem 列表"""
+        results = []
+        for fname in os.listdir(self._image_dir):
+            if not fname.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")):
+                continue
+            fpath = os.path.join(self._image_dir, fname)
+            stat = os.stat(fpath)
+            mtime = datetime.fromtimestamp(stat.st_mtime)
+            # 时间格式：今天/昨天/日期
+            now = datetime.now()
+            if mtime.date() == now.date():
+                time_str = f"今天 {mtime.strftime('%H:%M')}"
+            elif (now.date() - mtime.date()).days == 1:
+                time_str = f"昨天 {mtime.strftime('%H:%M')}"
+            else:
+                time_str = mtime.strftime("%m-%d %H:%M")
+
+            w, h = self._get_image_dimensions(fpath)
+
+            results.append({
+                "id": fname,
+                "name": fname,
+                "time": time_str,
+                "width": w,
+                "height": h,
+                "dataUrl": "",
+                "_mtime": stat.st_mtime,  # 排序用
+            })
+        # 按修改时间倒序
+        results.sort(key=lambda x: x["_mtime"], reverse=True)
+        for r in results:
+            del r["_mtime"]
+        return results
+
+    def list_images(self) -> list[dict]:
+        """返回图片列表（不含 dataUrl，前端按需加载）"""
+        return self._scan_images()
+
+    def delete_images(self, ids: list[str]) -> dict:
+        """批量删除图片文件
+
+        返回: {"success": True, "deleted": [...], "failed": [...]}
+        """
+        deleted = []
+        failed = []
+        for img_id in ids:
+            fpath = os.path.join(self._image_dir, img_id)
+            # 防止路径穿越
+            if ".." in img_id or "/" in img_id or "\\" in img_id:
+                failed.append({"id": img_id, "reason": "非法文件名"})
+                continue
+            try:
+                if os.path.isfile(fpath):
+                    os.remove(fpath)
+                    deleted.append(img_id)
+                else:
+                    failed.append({"id": img_id, "reason": "文件不存在"})
+            except OSError as e:
+                failed.append({"id": img_id, "reason": str(e)})
+        return {"success": len(failed) == 0, "deleted": deleted, "failed": failed}
+
+    def download_images(self, ids: list[str]) -> dict:
+        """弹出目录选择对话框，复制图片到目标目录
+
+        返回: {"success": True, "cancelled": False, "count": N}
+              或 {"success": False, "cancelled": True}（用户取消）
+        """
+        # 过滤合法文件
+        valid_files = []
+        for img_id in ids:
+            if ".." in img_id or "/" in img_id or "\\" in img_id:
+                continue
+            fpath = os.path.join(self._image_dir, img_id)
+            if os.path.isfile(fpath):
+                valid_files.append(fpath)
+
+        if not valid_files:
+            return {"success": False, "cancelled": False, "reason": "没有可下载的文件"}
+
+        # 弹出目录选择对话框
+        try:
+            target_dir = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG)
+        except Exception:
+            import tkinter.filedialog
+            from tkinter import Tk
+            root = Tk()
+            root.withdraw()
+            target_dir = tkinter.filedialog.askdirectory(title="选择保存目录")
+            root.destroy()
+
+        if not target_dir:
+            return {"success": False, "cancelled": True}
+
+        copied = 0
+        for fpath in valid_files:
+            try:
+                shutil.copy2(fpath, target_dir)
+                copied += 1
+            except OSError:
+                pass
+
+        return {"success": True, "cancelled": False, "count": copied}
