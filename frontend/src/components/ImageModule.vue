@@ -4,7 +4,7 @@
     <div class="image-list">
       <div class="panel-header">
         图片列表
-        <span class="count">3 张</span>
+        <span class="count">{{ images.length }} 张</span>
       </div>
       <div class="list-items">
         <div v-for="img in images" :key="img.id"
@@ -18,16 +18,26 @@
 
     <!-- 中栏：图片预览 -->
     <div class="image-preview">
-      <div class="preview-placeholder">
+      <div v-if="!selectedImage" class="preview-placeholder">
         <div class="preview-icon">🖼️</div>
-        <div class="preview-name">screenshot_01.png</div>
-        <div class="preview-size">1920 × 1080</div>
+        <div class="preview-name">选择一张图片</div>
+      </div>
+      <div v-else ref="previewContainerRef" class="preview-container" @wheel.prevent="onWheel">
+        <img ref="previewImgRef" :src="selectedImage.dataUrl"
+          :style="imgStyle"
+          @mousedown="onMouseDown"
+          @mousemove="onMouseMove"
+          @mouseup="onMouseUp"
+          @mouseleave="onMouseUp"
+          @dblclick="resetView"
+          draggable="false"
+        />
       </div>
       <div class="zoom-controls">
-        <span class="zoom-btn">−</span>
-        <span class="zoom-label">100%</span>
-        <span class="zoom-btn">+</span>
-        <span class="zoom-btn">⊡</span>
+        <span class="zoom-btn" @click="zoomOut">−</span>
+        <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
+        <span class="zoom-btn" @click="zoomIn">+</span>
+        <span class="zoom-btn" @click="resetView">⊡</span>
       </div>
     </div>
 
@@ -79,17 +89,27 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+
+interface ImageItem {
+  id: string
+  name: string
+  resolution: string
+  time: string
+  width: number
+  height: number
+  dataUrl: string
+}
 
 const panelCollapsed = ref(false)
 const selectedId = ref('1')
 const activeFn = ref('screenshot')
 
-const images = [
-  { id: '1', name: 'screenshot_01.png', resolution: '1920×1080', time: '今天 14:30' },
-  { id: '2', name: 'screenshot_02.png', resolution: '1920×1080', time: '今天 14:28' },
-  { id: '3', name: 'screenshot_03.png', resolution: '1280×720', time: '昨天 09:15' },
-]
+const images = reactive<ImageItem[]>([
+  { id: '1', name: 'screenshot_01.png', resolution: '1920×1080', time: '今天 14:30', width: 1920, height: 1080, dataUrl: '' },
+  { id: '2', name: 'screenshot_02.png', resolution: '1920×1080', time: '今天 14:28', width: 1920, height: 1080, dataUrl: '' },
+  { id: '3', name: 'screenshot_03.png', resolution: '1280×720', time: '昨天 09:15', width: 1280, height: 720, dataUrl: '' },
+])
 
 const functions = [
   { key: 'screenshot', label: '截图', icon: '📸' },
@@ -104,6 +124,189 @@ const params = reactive({
   method: 'full',
   quality: '100',
   filename: '',
+})
+
+// ---- 图片预览状态 ----
+const selectedImage = ref<ImageItem | null>(null)
+const zoomLevel = ref(1)
+const centerOffset = ref({ x: 0, y: 0 })
+const isDragging = ref(false)
+const dragStart = ref({ x: 0, y: 0 })
+const dragOffset = ref({ x: 0, y: 0 })
+
+const previewContainerRef = ref<HTMLElement | null>(null)
+const previewImgRef = ref<HTMLElement | null>(null)
+
+// 自适应缩放值
+const fitZoomValue = computed(() => {
+  if (!previewContainerRef.value || !selectedImage.value) return 0
+  const rect = previewContainerRef.value.getBoundingClientRect()
+  return Math.min(rect.width / selectedImage.value.width, rect.height / selectedImage.value.height) * 0.9
+})
+
+// 图片变换样式（transform-origin: 0 0）
+const imgStyle = computed(() => ({
+  transform: `translate(${centerOffset.value.x}px, ${centerOffset.value.y}px) scale(${zoomLevel.value})`,
+  cursor: isDragging.value ? 'grabbing' : 'grab',
+}))
+
+// ---- 生成占位图 ----
+function generatePlaceholder(name: string, w: number, h: number): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')!
+  // 背景
+  ctx.fillStyle = '#f0f0f0'
+  ctx.fillRect(0, 0, w, h)
+  // 边框
+  ctx.strokeStyle = '#ddd'
+  ctx.lineWidth = 2
+  ctx.strokeRect(1, 1, w - 2, h - 2)
+  // 文字 — 手动分行（Canvas fillText 不支持 \n）
+  const fontSize = Math.min(w, h) * 0.07
+  ctx.font = `bold ${fontSize}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#999'
+  const lines = [name, `${w}×${h}`]
+  const lineHeight = fontSize * 1.4
+  lines.forEach((line, i) => {
+    ctx.fillText(line, w / 2, h / 2 - lineHeight / 2 + i * lineHeight)
+  })
+  return canvas.toDataURL()
+}
+
+// ---- 缩放计算 ----
+function calcCenterOffset(zoom: number): { x: number; y: number } {
+  if (!previewContainerRef.value || !selectedImage.value) return { x: 0, y: 0 }
+  const rect = previewContainerRef.value.getBoundingClientRect()
+  return {
+    x: (rect.width - selectedImage.value.width * zoom) / 2,
+    y: (rect.height - selectedImage.value.height * zoom) / 2,
+  }
+}
+
+function resetView() {
+  const fit = fitZoomValue.value
+  if (fit > 0) {
+    zoomLevel.value = fit
+    centerOffset.value = calcCenterOffset(fit)
+  }
+}
+
+// ---- 事件处理 ----
+function onWheel(e: WheelEvent) {
+  const oldZoom = zoomLevel.value
+  const delta = -e.deltaY * 0.001
+  const newZoom = Math.max(0.1, Math.min(10, oldZoom + delta))
+  const rect = previewContainerRef.value!.getBoundingClientRect()
+  const mx = e.clientX - rect.left
+  const my = e.clientY - rect.top
+  const ratio = newZoom / oldZoom
+  centerOffset.value = {
+    x: mx - (mx - centerOffset.value.x) * ratio,
+    y: my - (my - centerOffset.value.y) * ratio,
+  }
+  zoomLevel.value = newZoom
+}
+
+function onMouseDown(e: MouseEvent) {
+  if (e.button !== 0) return
+  isDragging.value = true
+  dragStart.value = { x: e.clientX, y: e.clientY }
+  dragOffset.value = { ...centerOffset.value }
+}
+
+function onMouseMove(e: MouseEvent) {
+  if (!isDragging.value) return
+  centerOffset.value = {
+    x: dragOffset.value.x + (e.clientX - dragStart.value.x),
+    y: dragOffset.value.y + (e.clientY - dragStart.value.y),
+  }
+}
+
+function onMouseUp() {
+  isDragging.value = false
+}
+
+function zoomIn() {
+  if (!previewContainerRef.value) return
+  const oldZoom = zoomLevel.value
+  const newZoom = Math.min(10, oldZoom * 1.2)
+  const rect = previewContainerRef.value.getBoundingClientRect()
+  const mx = rect.width / 2
+  const my = rect.height / 2
+  const ratio = newZoom / oldZoom
+  centerOffset.value = {
+    x: mx - (mx - centerOffset.value.x) * ratio,
+    y: my - (my - centerOffset.value.y) * ratio,
+  }
+  zoomLevel.value = newZoom
+}
+
+function zoomOut() {
+  if (!previewContainerRef.value) return
+  const oldZoom = zoomLevel.value
+  const newZoom = Math.max(0.1, oldZoom / 1.2)
+  const rect = previewContainerRef.value.getBoundingClientRect()
+  const mx = rect.width / 2
+  const my = rect.height / 2
+  const ratio = newZoom / oldZoom
+  centerOffset.value = {
+    x: mx - (mx - centerOffset.value.x) * ratio,
+    y: my - (my - centerOffset.value.y) * ratio,
+  }
+  zoomLevel.value = newZoom
+}
+
+// ---- Watchers ----
+watch(selectedId, async (id) => {
+  const img = images.find(i => i.id === id)
+  if (img) {
+    selectedImage.value = img
+    await nextTick()
+    resetView()
+  } else {
+    selectedImage.value = null
+  }
+})
+
+// ---- 生命周期 ----
+let resizeObs: ResizeObserver | null = null
+
+onMounted(async () => {
+  // 生成占位图
+  images.forEach(img => {
+    img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
+  })
+  // 初始化选中图片
+  const initialImg = images.find(i => i.id === selectedId.value)
+  if (initialImg) {
+    selectedImage.value = initialImg
+  }
+  await nextTick()
+  // 初始自适应缩放
+  resetView()
+  // 监听容器尺寸变化
+  const container = previewContainerRef.value
+  if (container) {
+    resizeObs = new ResizeObserver(() => {
+      if (!selectedImage.value) return
+      // 如果当前处于自适应状态（用户未手动缩放），重算 fitZoom
+      if (zoomLevel.value === fitZoomValue.value || fitZoomValue.value === 0) {
+        resetView()
+      } else {
+        centerOffset.value = calcCenterOffset(zoomLevel.value)
+      }
+    })
+    resizeObs.observe(container)
+  }
+})
+
+onBeforeUnmount(() => {
+  resizeObs?.disconnect()
+  resizeObs = null
 })
 </script>
 
@@ -149,7 +352,22 @@ const params = reactive({
 .preview-placeholder { text-align: center; }
 .preview-icon { font-size: 48px; margin-bottom: 8px; }
 .preview-name { font-size: 14px; color: var(--el-text-color-secondary); }
-.preview-size { font-size: 12px; color: var(--el-text-color-disabled); margin-top: 4px; }
+
+/* 预览容器（支持缩放拖拽） */
+.preview-container {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  overflow: hidden;
+}
+.preview-container img {
+  position: absolute;
+  top: 0; left: 0;
+  transform-origin: 0 0;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
 
 .zoom-controls {
   position: absolute; bottom: 12px; right: 12px;
