@@ -19,21 +19,24 @@
         <div v-if="isDragOver" class="drag-overlay">
           <div class="drag-hint">释放以上传图片</div>
         </div>
-        <div class="list-items">
-          <div v-for="img in images" :key="img.id"
-            :class="['list-item', { active: selectedId === img.id }]"
-            @click="selectedId = img.id">
-            <div class="item-row">
-              <el-checkbox size="small"
-                :checked="selectedIds.has(img.id)"
-                @click.stop="toggleSelect(img.id)" />
-              <div class="item-info">
-                <div class="item-name">📷 {{ img.name }}</div>
-                <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <el-table ref="tableRef"
+          :data="images"
+          size="small"
+          style="width: 100%"
+          :show-header="false"
+          highlight-current-row
+          @selection-change="onSelectionChange"
+          @current-change="onRowChange"
+          @row-click="onRowClick"
+          empty-text="暂无图片">
+          <el-table-column type="selection" width="36" class-name="selection-col" />
+          <el-table-column>
+            <template #default="{ row }">
+              <div class="item-name">{{ row.name }}</div>
+              <div class="item-meta">{{ row.width }}×{{ row.height }} · {{ row.time }}</div>
+            </template>
+          </el-table-column>
+        </el-table>
       </div>
 
         <!-- 批量操作栏 -->
@@ -113,26 +116,137 @@
             </button>
           </div>
           <div class="params-area">
-            <div class="param-group">
-              <label class="param-label">截图方式</label>
-              <el-select v-model="params.method" size="small" placeholder="全屏截图">
-                <el-option label="全屏截图" value="full" />
-                <el-option label="区域截图" value="region" />
-              </el-select>
-            </div>
-            <div class="param-group">
-              <label class="param-label">图片质量</label>
-              <el-select v-model="params.quality" size="small" placeholder="高 (100%)">
-                <el-option label="高 (100%)" value="100" />
-                <el-option label="中 (80%)" value="80" />
-                <el-option label="低 (50%)" value="50" />
-              </el-select>
-            </div>
+            <!-- 截图：无参数 -->
+            <template v-if="activeFn === 'screenshot'">
+              <div class="param-group">
+                <label class="param-label">点击「执行」直接全屏截图</label>
+              </div>
+            </template>
+            <!-- 裁剪 -->
+            <template v-if="activeFn === 'crop'">
+              <div class="param-row">
+                <div class="param-group half">
+                  <label class="param-label">X</label>
+                  <el-input-number v-model="params.crop.x" size="small" :min="0" controls-position="right" />
+                </div>
+                <div class="param-group half">
+                  <label class="param-label">Y</label>
+                  <el-input-number v-model="params.crop.y" size="small" :min="0" controls-position="right" />
+                </div>
+              </div>
+              <div class="param-row">
+                <div class="param-group half">
+                  <label class="param-label">宽度</label>
+                  <el-input-number v-model="params.crop.width" size="small" :min="1" controls-position="right" />
+                </div>
+                <div class="param-group half">
+                  <label class="param-label">高度</label>
+                  <el-input-number v-model="params.crop.height" size="small" :min="1" controls-position="right" />
+                </div>
+              </div>
+            </template>
+
+            <!-- 灰度化 -->
+            <template v-if="activeFn === 'grayscale'">
+              <div class="param-group">
+                <label class="param-label">点击「执行」直接灰度化当前图片</label>
+              </div>
+            </template>
+
+            <!-- 阈值化 images.threshold(img, threshold, maxVal[, type]) -->
+            <template v-if="activeFn === 'threshold'">
+              <div class="param-group">
+                <label class="param-label">类型</label>
+                <el-select v-model="params.threshold.type" size="small">
+                  <el-option label="Binary" value="binary" />
+                  <el-option label="Binary Inv" value="binary_inv" />
+                  <el-option label="Trunc" value="trunc" />
+                  <el-option label="ToZero" value="tozero" />
+                  <el-option label="ToZero Inv" value="tozero_inv" />
+                  <el-option label="Otsu" value="otsu" />
+                  <el-option label="Triangle" value="triangle" />
+                </el-select>
+              </div>
+              <div class="param-group">
+                <label class="param-label">阈值 {{ params.threshold.threshold_value }}</label>
+                <el-slider v-model="params.threshold.threshold_value" :min="0" :max="255" size="small" />
+              </div>
+              <div class="param-group">
+                <label class="param-label">最大值 {{ params.threshold.max_value }}</label>
+                <el-slider v-model="params.threshold.max_value" :min="0" :max="255" size="small" />
+              </div>
+            </template>
+
+            <!-- 二值化 images.adaptiveThreshold(img, maxValue, adaptiveMethod, thresholdType, blockSize, C) -->
+            <template v-if="activeFn === 'binary'">
+              <div class="param-group">
+                <label class="param-label">自适应方法</label>
+                <el-select v-model="params.binary.adaptive_method" size="small">
+                  <el-option label="均值 (MEAN_C)" value="mean_c" />
+                  <el-option label="高斯 (GAUSSIAN_C)" value="gaussian_c" />
+                </el-select>
+              </div>
+              <div class="param-group">
+                <label class="param-label">阈值类型</label>
+                <el-select v-model="params.binary.threshold_type" size="small">
+                  <el-option label="Binary" value="binary" />
+                  <el-option label="Binary Inv" value="binary_inv" />
+                </el-select>
+              </div>
+              <div class="param-group">
+                <label class="param-label">最大值 {{ params.binary.max_value }}</label>
+                <el-slider v-model="params.binary.max_value" :min="0" :max="255" size="small" />
+              </div>
+              <div class="param-row">
+                <div class="param-group half">
+                  <label class="param-label">块大小</label>
+                  <el-input-number v-model="params.binary.block_size" size="small" :min="3" :step="2" controls-position="right" />
+                </div>
+                <div class="param-group half">
+                  <label class="param-label">C 常数</label>
+                  <el-input-number v-model="params.binary.c_constant" size="small" controls-position="right" />
+                </div>
+              </div>
+            </template>
+
+            <!-- 识图 images.findImage(img, template[, options]) -->
+            <template v-if="activeFn === 'recognize'">
+              <div class="param-group">
+                <label class="param-label">相似度 {{ params.recognize.threshold.toFixed(2) }}</label>
+                <el-slider v-model="params.recognize.threshold" :min="0" :max="1" :step="0.05" size="small" />
+              </div>
+              <div class="param-group">
+                <el-collapse accordion>
+                  <el-collapse-item title="限定搜索区域">
+                    <div class="param-row">
+                      <div class="param-group half">
+                        <label class="param-label">X</label>
+                        <el-input-number v-model="params.recognize.region_x" size="small" :min="0" controls-position="right" />
+                      </div>
+                      <div class="param-group half">
+                        <label class="param-label">Y</label>
+                        <el-input-number v-model="params.recognize.region_y" size="small" :min="0" controls-position="right" />
+                      </div>
+                    </div>
+                    <div class="param-row">
+                      <div class="param-group half">
+                        <label class="param-label">宽度</label>
+                        <el-input-number v-model="params.recognize.region_w" size="small" :min="1" controls-position="right" />
+                      </div>
+                      <div class="param-group half">
+                        <label class="param-label">高度</label>
+                        <el-input-number v-model="params.recognize.region_h" size="small" :min="1" controls-position="right" />
+                      </div>
+                    </div>
+                  </el-collapse-item>
+                </el-collapse>
+              </div>
+            </template>
           </div>
           <div class="exec-area">
             <div class="param-group">
               <label class="param-label">文件名</label>
-              <el-input v-model="params.filename" size="small" placeholder="screenshot_01" />
+              <el-input v-model="currentFilename" size="small" :placeholder="currentFilenamePlaceholder" />
             </div>
             <el-button type="primary" size="small" class="exec-btn">▶ 执行</el-button>
           </div>
@@ -158,13 +272,28 @@ interface ImageItem {
 const panelCollapsed = ref(false)
 // ---- 批量操作状态 ----
 const selectedIds = reactive(new Set<string>())
+const tableRef = ref()
 const selectAll = computed({
   get: () => images.length > 0 && selectedIds.size === images.length,
   set: (val: boolean) => {
-    selectedIds.clear()
-    if (val) images.forEach(img => selectedIds.add(img.id))
+    if (val) {
+      images.forEach(row => tableRef.value!.toggleRowSelection(row, true))
+    } else {
+      tableRef.value!.clearSelection()
+    }
   },
 })
+const onSelectionChange = (rows: ImageItem[]) => {
+  selectedIds.clear()
+  rows.forEach(r => selectedIds.add(r.id))
+}
+const onRowChange = (row: ImageItem | null) => {
+  if (row) selectedId.value = row.id
+}
+const onRowClick = (row: ImageItem) => {
+  selectedId.value = row.id
+}
+
 const batchVisible = computed(() => selectedIds.size > 0)
 
 const selectedId = ref('1')
@@ -186,9 +315,42 @@ const functions = [
 ]
 
 const params = reactive({
-  method: 'full',
-  quality: '100',
-  filename: '',
+  crop: { x: 0, y: 0, width: 100, height: 100, filename: '' },
+  grayscale: { filename: '' },
+  threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
+  binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
+  recognize: {
+    threshold: 0.9,
+    regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
+    filename: ''
+  },
+})
+
+// 当前功能对应的文件名（exec-area 双向绑定）
+const currentFilename = computed({
+  get: () => {
+    if (activeFn.value === 'screenshot') return ''
+    const p = (params as any)[activeFn.value]
+    return p?.filename ?? ''
+  },
+  set: (val: string) => {
+    if (activeFn.value === 'screenshot') return
+    const p = (params as any)[activeFn.value]
+    if (p) p.filename = val
+  },
+})
+
+// 当前功能对应的文件名 placeholder
+const currentFilenamePlaceholder = computed(() => {
+  const map: Record<string, string> = {
+    screenshot: 'screenshot_01',
+    crop: 'crop_01',
+    grayscale: 'grayscale_01',
+    threshold: 'threshold_01',
+    binary: 'binary_01',
+    recognize: 'match_01',
+  }
+  return map[activeFn.value] ?? ''
 })
 
 // ---- 图片预览状态 ----
@@ -494,14 +656,6 @@ watch(selectedId, async (id) => {
 })
 
 // ---- 批量操作 ----
-function toggleSelect(id: string) {
-  if (selectedIds.has(id)) {
-    selectedIds.delete(id)
-  } else {
-    selectedIds.add(id)
-  }
-}
-
 async function batchDelete() {
   const ids = [...selectedIds]
   if (ids.length === 0) return
@@ -783,10 +937,28 @@ onBeforeUnmount(() => {
 
 /* 左栏：图片列表 */
 .image-list {
-  width: 180px; min-width: 180px;
+  width: 240px; min-width: 240px;
   background: var(--el-fill-color-light); border-left: 1px solid var(--el-border-color);
   border-right: 1px solid var(--el-border-color-light);
   display: flex; flex-direction: column;
+}
+.image-list .el-table {
+  --el-table-border-color: transparent;
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+}
+.image-list .el-table .el-table__body-wrapper {
+  flex: 1;
+}
+.image-list .item-name {
+  font-size: 12px; font-weight: 500;
+  color: var(--el-text-color-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.image-list .item-meta {
+  font-size: 10px;
+  color: var(--el-text-color-disabled);
+  margin-top: 2px;
 }
 
 .panel-header {
@@ -796,14 +968,6 @@ onBeforeUnmount(() => {
 }
 .panel-header .count { font-size: 11px; color: var(--el-text-color-disabled); }
 
-.list-item {
-  padding: 8px; border-radius: 6px; cursor: pointer;
-  margin-bottom: 4px; transition: background 0.2s;
-}
-.list-item:hover { background: var(--el-fill-color-light); }
-.list-item.active { background: var(--el-color-primary-light-9); }
-
-
 /* 批量操作 */
 .header-right { display: flex; align-items: center; gap: 8px; }
 
@@ -812,14 +976,24 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; gap: 2px;
 }
 
-.item-row {
-  display: flex; align-items: center; gap: 6px;
+/* 高亮当前选中行：左侧色条 + 背景色 + 文件名主色 */
+.image-list .el-table .el-table__row.current-row > td {
+  background-color: var(--el-color-primary-light-9) !important;
 }
-
-.item-info { flex: 1; min-width: 0; }
-
-.item-row .item-name { font-size: 12px; font-weight: 500; color: var(--el-text-color-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item-row .item-meta { font-size: 10px; color: var(--el-text-color-disabled); margin-top: 2px; }
+.image-list .el-table .el-table__row.current-row > td.selection-col .cell {
+  position: relative;
+}
+.image-list .el-table .el-table__row.current-row > td.selection-col .cell::before {
+  content: '';
+  position: absolute;
+  left: 0; top: -4px; bottom: -4px;
+  width: 3px;
+  background: var(--el-color-primary);
+  border-radius: 0 2px 2px 0;
+}
+.image-list .el-table .el-table__row.current-row .item-name {
+  color: var(--el-color-primary);
+}
 
 .batch-bar {
   border-top: 1px solid var(--el-border-color-light);
@@ -932,9 +1106,13 @@ onBeforeUnmount(() => {
 .fn-btn.active { background: var(--el-color-primary); color: #fff; border-color: var(--el-color-primary); }
 
 /* 参数区 */
-.params-area { flex: 1; padding: 10px; overflow: auto; }
+.params-area { flex: 1; padding: 10px; overflow: hidden; }
 .param-group { margin-bottom: 10px; }
+.param-group.half { flex: 1; }
+.param-group .el-select,
+.param-group .el-input-number { width: 100%; }
 .param-label { display: block; font-size: 11px; color: var(--el-text-color-secondary); margin-bottom: 4px; }
+.param-row { display: flex; gap: 8px; }
 
 /* 执行区 */
 .exec-area {
@@ -947,9 +1125,6 @@ onBeforeUnmount(() => {
   flex: 1; overflow: hidden;
   position: relative;
   display: flex; flex-direction: column;
-}
-.list-items-wrapper .list-items {
-  flex: 1; overflow: auto; padding: 8px;
 }
 .drag-overlay {
   position: absolute; inset: 0; z-index: 10;
