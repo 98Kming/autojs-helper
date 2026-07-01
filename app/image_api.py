@@ -1,5 +1,6 @@
 """暴露给前端 JS 的图片管理 API"""
 
+import base64
 import os
 import struct
 import shutil
@@ -122,7 +123,7 @@ class ImageAPI:
         failed = []
         for fpath in file_paths:
             if not os.path.isfile(fpath):
-                failed.append({"file": fpath, "reason": "文件不存在"})
+                failed.append({"file": os.path.basename(fpath), "reason": "文件不存在"})
                 continue
             ext = os.path.splitext(fpath)[1].lower()
             if ext not in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
@@ -152,18 +153,24 @@ class ImageAPI:
         if ".." in filename or "/" in filename or "\\" in filename:
             return {"success": False, "reason": "非法文件名"}
         try:
-            import base64
             raw = base64.b64decode(data_base64)
-        except Exception:
+        except ValueError:
             return {"success": False, "reason": "base64 解码失败"}
 
         dst = self._unique_path(filename)
         try:
             with open(dst, 'wb') as f:
                 f.write(raw)
-            return {"success": True, "id": os.path.basename(dst)}
         except OSError as e:
             return {"success": False, "reason": str(e)}
+
+        # 校验写入的文件是否为有效图片
+        w, h = self._get_image_dimensions(dst)
+        if w == 0 or h == 0:
+            os.remove(dst)
+            return {"success": False, "reason": "无效的图片数据"}
+
+        return {"success": True, "id": os.path.basename(dst)}
 
     def _unique_path(self, filename: str) -> str:
         """生成不冲突的文件路径，同名时自动加数字后缀"""
@@ -176,7 +183,7 @@ class ImageAPI:
             if not os.path.exists(dst):
                 return dst
         # 极低概率：100 个同名已存在，用时间戳
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S%f")
         return os.path.join(self._image_dir, f"{base}_{ts}{ext}")
 
     def delete_images(self, ids: list[str]) -> dict:
