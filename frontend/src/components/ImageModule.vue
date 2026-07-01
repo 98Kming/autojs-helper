@@ -27,7 +27,7 @@
           highlight-current-row
           @selection-change="onSelectionChange"
           @current-change="onRowChange"
-          @row-click="onRowClick"
+
           empty-text="暂无图片">
           <el-table-column type="selection" width="36" class-name="selection-col" />
           <el-table-column>
@@ -289,9 +289,6 @@ const onSelectionChange = (rows: ImageItem[]) => {
 }
 const onRowChange = (row: ImageItem | null) => {
   if (row) selectedId.value = row.id
-}
-const onRowClick = (row: ImageItem) => {
-  selectedId.value = row.id
 }
 
 const batchVisible = computed(() => selectedIds.size > 0)
@@ -976,21 +973,6 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; gap: 2px;
 }
 
-/* 高亮当前选中行：左侧色条 + 背景色 + 文件名主色 */
-.image-list .el-table .el-table__row.current-row > td {
-  background-color: var(--el-color-primary-light-9) !important;
-}
-.image-list .el-table .el-table__row.current-row > td.selection-col .cell {
-  position: relative;
-}
-.image-list .el-table .el-table__row.current-row > td.selection-col .cell::before {
-  content: '';
-  position: absolute;
-  left: 0; top: -4px; bottom: -4px;
-  width: 3px;
-  background: var(--el-color-primary);
-  border-radius: 0 2px 2px 0;
-}
 .image-list .el-table .el-table__row.current-row .item-name {
   color: var(--el-color-primary);
 }
