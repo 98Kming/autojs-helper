@@ -25,9 +25,13 @@ async function withConcurrencyLimit<T>(
   await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
 }
 
+/** 共享状态（模块级单例），确保多个组件调用 useDevices 读到同一份数据 */
+const _sharedDevices = ref<DeviceInfo[]>([])
+const _sharedSelectedIds = ref<Set<string>>(new Set())
+
 export function useDevices() {
-  const devices = ref<DeviceInfo[]>([])
-  const selectedIds = ref<Set<string>>(new Set())
+  const devices = _sharedDevices
+  const selectedIds = _sharedSelectedIds
   let _pollTimer: ReturnType<typeof setInterval> | null = null
 
   const onlineCount = computed(() =>
