@@ -652,7 +652,11 @@ async function onDrop(e: DragEvent) {
       successCount++
     }
   }
-  ElMessage.success(`已导入 ${successCount} 张图片`)
+  if (successCount > 0) {
+    ElMessage.success(`已导入 ${successCount} 张图片`)
+  } else {
+    ElMessage.warning('没有图片被导入')
+  }
   await refreshImageList()
 }
 
@@ -668,21 +672,31 @@ function fileToBase64(file: File): Promise<string> {
   })
 }
 
-function onPaste(e: ClipboardEvent) {
+async function onPaste(e: ClipboardEvent) {
   const items = e.clipboardData?.items
   if (!items) return
+  const extMap: Record<string, string> = {
+    'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif',
+    'image/bmp': '.bmp', 'image/webp': '.webp',
+  }
+  const saves: Promise<boolean>[] = []
   for (const item of items) {
-    if (item.type.startsWith('image/')) {
-      const file = item.getAsFile()
-      if (!file) continue
-      const filename = `clipboard_${new Date().toISOString().replace(/[:.-]/g, '').slice(0, 15)}.png`
-      fileToBase64(file).then(async (b64) => {
-        if (b64 && await saveBase64Image(filename, b64)) {
-          ElMessage.success('已从剪贴板粘贴 1 张图片')
-          await refreshImageList()
-        }
-      }).catch(() => {})
-    }
+    if (!item.type.startsWith('image/')) continue
+    const file = item.getAsFile()
+    if (!file) continue
+    const ext = extMap[item.type] || '.png'
+    const filename = `clipboard_${new Date().toISOString().replace(/[:.-]/g, '').slice(0, 15)}${ext}`
+    saves.push(fileToBase64(file).then(async (b64) => {
+      if (!b64) return false
+      return saveBase64Image(filename, b64)
+    }))
+  }
+  if (saves.length === 0) return
+  const results = await Promise.all(saves)
+  const pasted = results.filter(Boolean).length
+  if (pasted > 0) {
+    ElMessage.success(`已从剪贴板粘贴 ${pasted} 张图片`)
+    await refreshImageList()
   }
 }
 

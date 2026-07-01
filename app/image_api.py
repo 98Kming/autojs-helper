@@ -34,6 +34,8 @@ class ImageAPI:
                         if len(chunk) < 4:
                             break
                         marker, length = struct.unpack('>HH', chunk)
+                        if length < 2:
+                            break
                         if marker in (0xffc0, 0xffc1, 0xffc2):
                             data = f.read(length - 2)
                             h, w = struct.unpack('>HH', data[1:5])
@@ -105,16 +107,19 @@ class ImageAPI:
             )
         except Exception:
             # fallback: tkinter
-            import tkinter.filedialog
-            from tkinter import Tk
-            root = Tk()
-            root.withdraw()
-            file_paths = tkinter.filedialog.askopenfilenames(
-                title="选择要导入的图片",
-                filetypes=[("图片文件", "*.png *.jpg *.jpeg *.bmp *.gif *.webp")],
-            )
-            root.destroy()
-            file_paths = list(file_paths) if file_paths else None
+            try:
+                import tkinter.filedialog
+                from tkinter import Tk
+                root = Tk()
+                root.withdraw()
+                file_paths = tkinter.filedialog.askopenfilenames(
+                    title="选择要导入的图片",
+                    filetypes=[("图片文件", "*.png *.jpg *.jpeg *.bmp *.gif *.webp")],
+                )
+                root.destroy()
+                file_paths = list(file_paths) if file_paths else None
+            except Exception:
+                return {"success": False, "cancelled": True, "reason": "无法打开文件对话框"}
 
         if not file_paths:
             return {"success": False, "cancelled": True}
