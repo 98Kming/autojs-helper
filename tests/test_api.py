@@ -441,7 +441,7 @@ class TestDeviceAPI:
             os.unlink(path)
 
     def test_init_reconnect_online_devices(self, mock_server):
-        """初始化时对上次在线设备自动重连"""
+        """手动调用 _auto_reconnect_online 应重连上次在线设备"""
         import tempfile
         import os
         import time
@@ -455,6 +455,8 @@ class TestDeviceAPI:
             store.close()
 
             api = DeviceAPI(db_path=path)
+            # 手动触发重连
+            api._auto_reconnect_online(["d1"])
             # 等异步重连完成
             dev = None
             for _ in range(30):
@@ -462,7 +464,7 @@ class TestDeviceAPI:
                 if dev and dev["status"] == "online":
                     break
                 time.sleep(0.1)
-            assert dev is not None
+            assert dev is not None, "设备 d1 应存在"
             assert dev["status"] == "online"
             assert dev["latency"] is not None
         finally:

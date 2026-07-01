@@ -25,6 +25,28 @@ async function withConcurrencyLimit<T>(
   await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, () => worker()))
 }
 
+const STORAGE_KEY = 'autojs-helper:selected-device-ids'
+
+/** 从 localStorage 恢复勾选状态 */
+function loadPersistedSelectedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    const ids: string[] = parsed.filter((id): id is string => typeof id === 'string')
+    return new Set(ids)
+  } catch {
+    return new Set()
+  }
+}
+
+/** 持久化勾选状态到 localStorage */
+function persistSelectedIds(ids: Set<string>) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...ids]))
+  } catch { /* localStorage 不可用时忽略 */ }
+}
 export function useDevices() {
   const devices = ref<DeviceInfo[]>([])
   const selectedIds = ref<Set<string>>(new Set())
@@ -112,12 +134,17 @@ export function useDevices() {
     const s = new Set(selectedIds.value)
     s.has(deviceId) ? s.delete(deviceId) : s.add(deviceId)
     selectedIds.value = s
+    persistSelectedIds(s)
   }
   function selectAll() {
-    selectedIds.value = new Set(devices.value.map(d => d.id))
+    const s = new Set(devices.value.map(d => d.id))
+    selectedIds.value = s
+    persistSelectedIds(s)
   }
   function clearSelection() {
-    selectedIds.value = new Set()
+    const s = new Set<string>()
+    selectedIds.value = s
+    persistSelectedIds(s)
   }
 
   // ---- 连接/断开 ----
@@ -204,6 +231,14 @@ export function useDevices() {
       }))
     } catch (e) {
       console.error('[loadDevices] error:', e)
+    }
+    // 清理已不存在的勾选 ID
+    const validIds = new Set(devices.value.map(d => d.id))
+    const currentSelected = selectedIds.value
+    if ([...currentSelected].some(id => !validIds.has(id))) {
+      const cleaned = new Set([...currentSelected].filter(id => validIds.has(id)))
+      selectedIds.value = cleaned
+      persistSelectedIds(cleaned)
     }
   }
 
