@@ -96,10 +96,15 @@ export function useDevices() {
     if (d) Object.assign(d, patch)
   }
 
-  function removeDevice(deviceId: string) {
-    const idx = devices.value.findIndex(d => d.id === deviceId)
-    if (idx === -1) return
-    devices.value.splice(idx, 1)
+  async function removeDevice(deviceId: string) {
+    // 先调后端删除确保持久化，无论结果如何都在前端移除
+    try {
+      const api = window.pywebview?.api
+      if (api) await api.remove_device(deviceId)
+    } catch (e) {
+      console.warn('[removeDevice] 后端删除失败，设备重启后可能重新出现:', e)
+    }
+    devices.value = devices.value.filter(d => d.id !== deviceId)
   }
 
   // ---- 勾选 ----
@@ -171,8 +176,8 @@ export function useDevices() {
     clearSelection()
   }
 
-  function batchRemove() {
-    Array.from(selectedIds.value).forEach(id => removeDevice(id))
+  async function batchRemove() {
+    await Promise.allSettled(Array.from(selectedIds.value).map(id => removeDevice(id)))
     clearSelection()
   }
 
