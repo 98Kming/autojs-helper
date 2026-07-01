@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from app.connection import DeviceConnection
+
 
 class ScriptAPI:
     """脚本管理 API，通过 window.pywebview.api 暴露给前端"""
@@ -12,6 +14,8 @@ class ScriptAPI:
     def __init__(self, script_dir: Optional[str] = None):
         self._script_dir = script_dir or str(Path.home() / ".autojs-helper" / "scripts")
         os.makedirs(self._script_dir, exist_ok=True)
+        self._connections: dict[str, DeviceConnection] = {}
+        self._conn_info: dict[str, dict] = {}
 
     def _validate_name(self, name: str) -> str:
         """校验脚本名，防止路径穿越"""
@@ -90,3 +94,69 @@ class ScriptAPI:
         if os.path.isfile(fpath):
             os.remove(fpath)
         return {}
+
+    # ---- 设备连接管理 ----
+
+    def add_device_connection(self, device_id: str, ip: str, port: int,
+                              timeout: float = 5.0) -> None:
+        """注册设备连接"""
+        conn = DeviceConnection(ip=ip, port=port, timeout=timeout)
+        self._connections[device_id] = conn
+        self._conn_info[device_id] = {"ip": ip, "port": port}
+
+    def remove_device_connection(self, device_id: str) -> None:
+        """移除设备连接"""
+        self._connections.pop(device_id, None)
+        self._conn_info.pop(device_id, None)
+
+    # ---- 代码执行 ----
+
+    def code_exec(self, device_id: str, code: str, timeout: float = 30.0) -> dict:
+        """单设备执行代码"""
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+        start = time.monotonic()
+        try:
+            resp = conn.exec_script(code, timeout=timeout)
+            elapsed = int((time.monotonic() - start) * 1000)
+            info = self._conn_info.get(device_id, {})
+            return {
+                "device_id": device_id,
+                "ip": info.get("ip", ""),
+                "result": resp.get("result", ""),
+                "error": resp.get("message") if resp.get("status") == "error" else None,
+                "elapsed_ms": elapsed,
+            }
+        except ConnectionError as e:
+            elapsed = int((time.monotonic() - start) * 1000)
+            return {
+                "device_id": device_id,
+                "ip": "",
+                "result": None,
+                "error": str(e),
+                "elapsed_ms": elapsed,
+            }
+
+    def code_exec_multi(self, device_ids: list[str], code: str,
+                        timeout: float = 30.0) -> list[dict]:
+        """多设备并行执行代码"""
+        import concurrent.futures
+        results = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(device_ids)) as executor:
+            fut_map = {
+                executor.submit(self.code_exec, did, code, timeout): did
+                for did in device_ids
+            }
+            for future in concurrent.futures.as_completed(fut_map):
+                try:
+                    results.append(future.result())
+                except Exception as e:
+                    results.append({
+                        "device_id": fut_map[future],
+                        "ip": "",
+                        "result": None,
+                        "error": str(e),
+                        "elapsed_ms": 0,
+                    })
+        return results

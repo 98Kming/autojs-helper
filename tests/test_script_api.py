@@ -1,7 +1,9 @@
 """ScriptAPI 脚本管理测试"""
 
+import json
 import os
 import tempfile
+import threading
 import time as t
 
 import pytest
@@ -107,3 +109,75 @@ class TestScriptCRUD:
             f.write("# readme")
         lst = api.script_list()
         assert all(s["name"].endswith(".js") for s in lst)
+
+
+class TestCodeExec:
+    """代码执行测试，使用 mock HTTP server"""
+
+    @pytest.fixture
+    def script_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            yield d
+
+    @pytest.fixture
+    def api(self, script_dir):
+        return ScriptAPI(script_dir=script_dir)
+
+    def test_code_exec_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.code_exec("nonexistent", "code")
+
+    def test_code_exec_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        result = api.code_exec("dev_1", "toast('hello')")
+        assert result["result"] is not None
+        assert result.get("error") is None
+
+    def test_code_exec_multi(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        api.add_device_connection("dev_2", host, port)
+        results = api.code_exec_multi(["dev_1", "dev_2"], "toast('hello')")
+        assert len(results) == 2
+        for r in results:
+            assert r["device_id"] in ("dev_1", "dev_2")
+            assert "elapsed_ms" in r
+
+
+# --- Mock HTTP Server ---
+
+@pytest.fixture
+def mock_server():
+    from http.server import HTTPServer, BaseHTTPRequestHandler
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/ping":
+                self._send_json(200, json.dumps({"status": "ok"}).encode())
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self):
+            if self.path == "/exec":
+                self._send_json(200, json.dumps({"status": "success", "result": "exec_ok"}).encode())
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def _send_json(self, status, data):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield "127.0.0.1", server.server_port, server
+    server.shutdown()

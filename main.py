@@ -6,6 +6,7 @@ from pathlib import Path
 import webview
 from app.api import DeviceAPI
 from app.image_api import ImageAPI
+from app.script_api import ScriptAPI
 
 
 class _RootAPI:
@@ -18,6 +19,7 @@ class _RootAPI:
     def __init__(self, db_path=None):
         self._device = DeviceAPI(db_path)
         self._image = ImageAPI()
+        self._script = ScriptAPI()
 
     # ---- DeviceAPI 转发 ----
 
@@ -34,9 +36,14 @@ class _RootAPI:
         return self._device.get_device(device_id)
 
     def connect_device(self, device_id: str) -> dict:
-        return self._device.connect_device(device_id)
+        result = self._device.connect_device(device_id)
+        dev = self._device.get_device(device_id)
+        if dev:
+            self._script.add_device_connection(device_id, dev["ip"], dev["port"])
+        return result
 
     def disconnect_device(self, device_id: str) -> dict:
+        self._script.remove_device_connection(device_id)
         return self._device.disconnect_device(device_id)
 
     def close(self):
@@ -61,6 +68,29 @@ class _RootAPI:
 
     def get_image_data(self, img_id: str) -> dict:
         return self._image.get_image_data(img_id)
+
+    # ---- ScriptAPI 转发 ----
+
+    def script_list(self) -> list[dict]:
+        return self._script.script_list()
+
+    def script_read(self, name: str) -> dict:
+        return self._script.script_read(name)
+
+    def script_save(self, name: str, content: str) -> dict:
+        return self._script.script_save(name, content)
+
+    def script_rename(self, old_name: str, new_name: str) -> dict:
+        return self._script.script_rename(old_name, new_name)
+
+    def script_delete(self, name: str) -> dict:
+        return self._script.script_delete(name)
+
+    def code_exec(self, device_id: str, code: str) -> dict:
+        return self._script.code_exec(device_id, code)
+
+    def code_exec_multi(self, device_ids: list[str], code: str) -> list[dict]:
+        return self._script.code_exec_multi(device_ids, code)
 
 
 def get_frontend_url():
