@@ -93,6 +93,38 @@ class ImageAPI:
         """返回图片列表（不含 dataUrl，前端按需加载）"""
         return self._scan_images()
 
+    def get_image_data(self, img_id: str) -> dict:
+        """读取图片文件并返回 base64 dataUrl
+
+        返回: {"success": True, "dataUrl": "data:image/png;base64,..."}
+              或 {"success": False, "reason": "..."}
+        """
+        if ".." in img_id or "/" in img_id or "\\" in img_id:
+            return {"success": False, "reason": "非法文件名"}
+
+        fpath = os.path.join(self._image_dir, img_id)
+        if not os.path.isfile(fpath):
+            return {"success": False, "reason": "文件不存在"}
+
+        try:
+            with open(fpath, 'rb') as f:
+                raw = f.read()
+
+            ext = os.path.splitext(img_id)[1].lower()
+            mime = {
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.jpeg': 'image/jpeg',
+                '.bmp': 'image/bmp',
+                '.gif': 'image/gif',
+                '.webp': 'image/webp',
+            }.get(ext, 'image/png')
+
+            b64 = base64.b64encode(raw).decode('ascii')
+            return {"success": True, "dataUrl": f"data:{mime};base64,{b64}"}
+        except OSError as e:
+            return {"success": False, "reason": str(e)}
+
     def import_images(self) -> dict:
         """弹出原生文件选择对话框，复制选中的图片到 image_dir
 
@@ -101,7 +133,7 @@ class ImageAPI:
         """
         try:
             file_paths = webview.windows[0].create_file_dialog(
-                webview.OPEN_DIALOG,
+                webview.FileDialog.OPEN,
                 allow_multiple=True,
                 file_types=('图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)',),
             )
@@ -234,7 +266,7 @@ class ImageAPI:
 
         # 弹出目录选择对话框
         try:
-            target_dir = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG)
+            target_dir = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
         except Exception:
             import tkinter.filedialog
             from tkinter import Tk

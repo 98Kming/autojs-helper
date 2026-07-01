@@ -85,7 +85,11 @@
             <button class="zoom-btn" @click="zoomOut" :disabled="zoomLevel <= MIN_ZOOM">−</button>
             <span class="zoom-label">{{ Math.round(zoomLevel * 100) }}%</span>
             <button class="zoom-btn" @click="zoomIn" :disabled="zoomLevel >= MAX_ZOOM">+</button>
-            <button class="zoom-btn fit-btn" @click="resetView" title="适应窗口">⊡</button>
+            <button class="zoom-btn fit-btn" @click="resetView" title="适应窗口">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+              </svg>
+            </button>
           </span>
         </div>
       </div>
@@ -483,10 +487,7 @@ watch(magnifierEnabled, (enabled) => {
 watch(selectedId, async (id) => {
   const img = images.find(i => i.id === id)
   if (img) {
-    selectedImage.value = img
-    buildSourceCanvas(img)
-    await nextTick()
-    resetView()
+    await selectAndShowImage(img)
   } else {
     selectedImage.value = null
   }
@@ -588,6 +589,7 @@ async function uploadImages() {
       ElMessage.warning(`${result.failed.length} 张导入失败`)
     }
     await refreshImageList()
+    if (images.length > 0) selectedId.value = images[0].id
   } catch (e) {
     ElMessage.error('上传失败: ' + String(e))
   }
@@ -611,17 +613,39 @@ async function refreshImageList() {
     const list = await api.list_images()
     if (list) {
       images.length = 0
-      images.push(...list.map(item => ({ ...item, dataUrl: '' })))
-      images.forEach(img => {
-        if (!img.dataUrl) {
-          img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
-        }
-      })
+      images.push(...list)
       selectedIds.clear()
     }
-  } catch {
-    // 刷新失败不覆盖当前列表
+  } catch (e) {
+    console.error('刷新图片列表失败:', e)
   }
+}
+
+async function loadImageDataUrl(img: ImageItem) {
+  if (img.dataUrl) return
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const result = await api.get_image_data(img.id)
+      if (result.success && result.dataUrl) {
+        img.dataUrl = result.dataUrl
+        return
+      }
+    } catch (e) {
+      console.error('加载图片数据失败:', img.id, e)
+    }
+  }
+  img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
+}
+
+async function selectAndShowImage(img: ImageItem) {
+  if (!img.dataUrl) {
+    await loadImageDataUrl(img)
+  }
+  selectedImage.value = img
+  buildSourceCanvas(img)
+  await nextTick()
+  resetView()
 }
 
 const isDragOver = ref(false)
@@ -658,6 +682,7 @@ async function onDrop(e: DragEvent) {
     ElMessage.warning('没有图片被导入')
   }
   await refreshImageList()
+  if (images.length > 0) selectedId.value = images[0].id
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -697,6 +722,7 @@ async function onPaste(e: ClipboardEvent) {
   if (pasted > 0) {
     ElMessage.success(`已从剪贴板粘贴 ${pasted} 张图片`)
     await refreshImageList()
+    if (images.length > 0) selectedId.value = images[0].id
   }
 }
 
@@ -704,23 +730,27 @@ async function onPaste(e: ClipboardEvent) {
 let resizeObs: ResizeObserver | null = null
 
 onMounted(async () => {
+  // 等待 pywebview JS bridge 注入
+  if (!window.pywebview?.api) {
+    await Promise.race([
+      new Promise<void>(resolve => {
+        const handler = () => { window.removeEventListener('pywebviewready', handler); resolve() }
+        window.addEventListener('pywebviewready', handler)
+      }),
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ])
+  }
   // 从后端加载真实数据
   await refreshImageList()
-  // 若后端无数据，生成占位图
-  images.forEach(img => {
-    if (!img.dataUrl) {
-      img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
-    }
-  })
-  // 初始化选中图片
-  const initialImg = images.find(i => i.id === selectedId.value)
-  if (initialImg) {
-    selectedImage.value = initialImg
-    buildSourceCanvas(initialImg)
+  // 若当前 selectedId 未匹配到图片（如初始 mock id '1' 不匹配后端数据），选中第一张
+  if (images.length > 0 && !images.find(i => i.id === selectedId.value)) {
+    selectedId.value = images[0].id
+    // watch 会自动处理加载和显示
+  } else if (images.length > 0) {
+    // selectedId 已匹配，手动加载显示（watch 不会重复触发）
+    const img = images.find(i => i.id === selectedId.value)!
+    await selectAndShowImage(img)
   }
-  await nextTick()
-  // 初始自适应缩放
-  resetView()
   // 监听容器尺寸变化
   const container = previewContainerRef.value
   if (container) {
@@ -859,7 +889,7 @@ onBeforeUnmount(() => {
 .zoom-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .zoom-btn:hover:not(:disabled) { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .zoom-label { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
-.fit-btn { font-size: 14px; }
+.fit-btn { display: inline-flex; align-items: center; justify-content: center; }
 
 /* 右栏：功能面板 */
 .function-panel {

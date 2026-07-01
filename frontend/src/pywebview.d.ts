@@ -29,6 +29,9 @@ declare global {
         save_image: (filename: string, dataBase64: string) => Promise<{
           success: boolean; id?: string; reason?: string
         }>
+        get_image_data: (id: string) => Promise<{
+          success: boolean; dataUrl?: string; reason?: string
+        }>
       }
     }
   }

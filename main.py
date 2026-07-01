@@ -59,6 +59,9 @@ class _RootAPI:
     def save_image(self, filename: str, data_base64: str) -> dict:
         return self._image.save_image(filename, data_base64)
 
+    def get_image_data(self, img_id: str) -> dict:
+        return self._image.get_image_data(img_id)
+
 
 def get_frontend_url():
     """根据环境选择 Vite dev server 或构建产物"""
