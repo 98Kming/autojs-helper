@@ -32,6 +32,21 @@ declare global {
         get_image_data: (id: string) => Promise<{
           success: boolean; dataUrl?: string; reason?: string
         }>
+
+        // 脚本管理
+        script_list: () => Promise<{ name: string; mtime: number }[]>
+        script_read: (name: string) => Promise<{ name: string; content: string }>
+        script_save: (name: string, content: string) => Promise<{ name: string }>
+        script_rename: (old_name: string, new_name: string) => Promise<{ name: string }>
+        script_delete: (name: string) => Promise<{}>
+
+        // 代码执行
+        code_exec: (device_id: string, code: string) => Promise<{
+          device_id: string; ip: string; result: string | null; error: string | null; elapsed_ms: number
+        }>
+        code_exec_multi: (device_ids: string[], code: string) => Promise<{
+          device_id: string; ip: string; result: string | null; error: string | null; elapsed_ms: number
+        }[]>
       }
     }
   }
