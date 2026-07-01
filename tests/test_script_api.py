@@ -1,0 +1,105 @@
+"""ScriptAPI 脚本管理 + 代码执行测试"""
+
+import os
+import tempfile
+import json
+import threading
+import time as t
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+import pytest
+
+from app.script_api import ScriptAPI
+
+
+class TestScriptCRUD:
+    """脚本文件 CRUD 测试"""
+
+    @pytest.fixture
+    def script_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            yield d
+
+    @pytest.fixture
+    def api(self, script_dir):
+        return ScriptAPI(script_dir=script_dir)
+
+    def test_list_empty(self, api):
+        assert api.script_list() == []
+
+    def test_save_and_list(self, api):
+        api.script_save("test.js", "console.log('hello')")
+        lst = api.script_list()
+        names = [s["name"] for s in lst]
+        assert "test.js" in names
+
+    def test_save_and_read(self, api):
+        api.script_save("test.js", "console.log('hello')")
+        data = api.script_read("test.js")
+        assert data["name"] == "test.js"
+        assert data["content"] == "console.log('hello')"
+
+    def test_read_nonexistent(self, api):
+        with pytest.raises(FileNotFoundError):
+            api.script_read("nonexistent.js")
+
+    def test_delete(self, api):
+        api.script_save("test.js", "content")
+        api.script_delete("test.js")
+        assert api.script_list() == []
+
+    def test_delete_nonexistent(self, api):
+        api.script_delete("nonexistent.js")  # 不应抛异常
+
+    def test_rename(self, api):
+        api.script_save("old.js", "content")
+        api.script_rename("old.js", "new.js")
+        names = [s["name"] for s in api.script_list()]
+        assert "old.js" not in names
+        assert "new.js" in names
+        assert api.script_read("new.js")["content"] == "content"
+
+    def test_rename_nonexistent(self, api):
+        with pytest.raises(FileNotFoundError):
+            api.script_rename("nonexistent.js", "new.js")
+
+    def test_rename_to_existing(self, api):
+        """重命名到已存在的文件应自动加 (n) 后缀"""
+        api.script_save("a.js", "content a")
+        api.script_save("b.js", "content b")
+        api.script_rename("a.js", "b.js")
+        names = [s["name"] for s in api.script_list()]
+        assert "a.js" not in names
+        # 应该变成 b(1).js 或类似
+        assert any(n.startswith("b") for n in names)
+        assert "b.js" in names
+
+    def test_save_duplicate_name(self, api):
+        """保存同名文件应自动加 (n) 后缀"""
+        api.script_save("test.js", "first")
+        api.script_save("test.js", "second")
+        names = [s["name"] for s in api.script_list()]
+        assert "test.js" in names
+        assert any(n.startswith("test(") for n in names)
+
+    def test_save_path_traversal_prevention(self, api):
+        """防止路径穿越攻击"""
+        with pytest.raises(ValueError):
+            api.script_save("../outside.js", "content")
+        with pytest.raises(ValueError):
+            api.script_read("../outside.js")
+
+    def test_list_sorted_by_mtime_desc(self, api):
+        api.script_save("old.js", "old")
+        t.sleep(0.05)
+        api.script_save("new.js", "new")
+        lst = api.script_list()
+        assert lst[0]["name"] == "new.js"
+
+    def test_list_excludes_non_js_files(self, api):
+        api.script_save("script.js", "content")
+        # 直接创建非 .js 文件
+        with open(os.path.join(api._script_dir, "readme.md"), "w") as f:
+            f.write("# readme")
+        lst = api.script_list()
+        assert all(s["name"].endswith(".js") for s in lst)
