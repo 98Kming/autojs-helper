@@ -23,6 +23,12 @@ declare global {
         download_images: (ids: string[]) => Promise<{
           success: boolean; cancelled: boolean; count?: number; reason?: string
         }>
+        import_images: () => Promise<{
+          success: boolean; imported?: string[]; failed?: { file: string; reason: string }[]; cancelled?: boolean
+        }>
+        save_image: (filename: string, dataBase64: string) => Promise<{
+          success: boolean; id?: string; reason?: string
+        }>
       }
     }
   }
