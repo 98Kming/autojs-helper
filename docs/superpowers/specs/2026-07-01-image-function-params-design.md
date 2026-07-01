@@ -16,106 +16,96 @@
 
 ### 截图（无参数）
 
-不显示参数区。仅"执行"按钮可用。
+显示提示文字。仅"执行"按钮可用。
+
+```
+[点击「执行」直接全屏截图]
+```
+
+- 无参数控件
+- filename placeholder: screenshot_01
 
 ### 裁剪
 
 ```
 [x: ┌──────┐]  [y: ┌──────┐]
 [width: ┌────┐]  [height:┌────┐]
-[文件名: ┌──────────┐]
 ```
 
-- x, y, width, height: el-input-number，精度 0，min 0
-- filename: el-input，placeholder "crop_01"
+- x, y: el-input-number，min 0，无上限
+- width, height: el-input-number，min 1，无上限
+- filename placeholder: crop_01
 
 ### 灰度化
 
+显示提示文字，无参数选择。
+
 ```
-[方法: ┌──────────────▼┐]
-       │ BGR→GRAY     │
-       │ 亮度法       │
-       │ 平均法       │
-       │ 去饱和度     │
-       └──────────────┘
-[文件名: ┌──────────┐]
+[点击「执行」直接灰度化当前图片]
 ```
 
-- method: el-select
-- filename: el-input
+- 无参数控件（后端固定 BGR→GRAY 转换）
+- filename placeholder: grayscale_01
 
 ### 阈值化
 
+对应 OpenCV `threshold(img, threshold, maxVal[, type])`。
+
 ```
-[类型: ┌──────▼┐]  [方法: ┌───▼┐]
-       │ binary │         │fixed│
-       │ bin_inv│         │otsu │
-       │ trunc  │         │tri  │
-       │ tozero │         └─────┘
-       │ tz_inv │
-       └────────┘
-[阈值: ─────●─────── 128]  (仅 fixed 时显示)
+[类型: ┌────────────▼┐]
+       │ Binary      │
+       │ Binary Inv  │
+       │ Trunc       │
+       │ ToZero      │
+       │ ToZero Inv  │
+       │ Otsu        │
+       │ Triangle    │
+       └─────────────┘
+[阈值: ─────●─────── 128]
 [最大值: ─────●────── 255]
-[文件名: ┌──────────┐]
 ```
 
 - type: el-select
-- method: el-select
-- threshold_value: el-slider (0-255)，v-if="method==='fixed'"
+- threshold_value: el-slider (0-255)，始终显示（Otsu/Triangle 下后端忽略该值）
 - max_value: el-slider (0-255)
-- filename: el-input
+- filename placeholder: threshold_01
 
 ### 二值化
 
+对应 OpenCV `adaptiveThreshold(img, maxValue, adaptiveMethod, thresholdType, blockSize, C)`。
+
 ```
-[方法: ┌──────────────▼┐]
-       │ 固定阈值      │
-       │ Otsu          │
-       │ 自适应均值    │
-       │ 自适应高斯    │
-       └──────────────┘
-[阈值: ────●──────── 128]     (fixed/otsu 时显示)
-[块大小: ┌──┐] [C常数: ┌─┐]  (adaptive 时显示)
-[反色: □]                     (复选框)
-[文件名: ┌──────────┐]
+[自适应方法: ┌──────────▼┐]
+             │ MEAN_C    │
+             │ GAUSSIAN_C│
+             └───────────┘
+[阈值类型: ┌─────────▼┐]
+           │ Binary    │
+           │ Binary Inv│
+           └──────────┘
+[最大值: ─────●────── 255]
+[块大小: ┌──┐] [C常数: ┌─┐]
 ```
 
-- method: el-select
-- threshold: el-slider (0-255)，v-if="method==='fixed' || method==='otsu'"
-- block_size: el-input-number (奇数)，v-if 方法以 adaptive 开头
-- c_constant: el-input-number，v-if 方法以 adaptive 开头
-- invert: el-checkbox
-- filename: el-input
+- adaptive_method: el-select（mean_c / gaussian_c）
+- threshold_type: el-select（binary / binary_inv）
+- max_value: el-slider (0-255)
+- block_size: el-input-number，min 3，step 2
+- c_constant: el-input-number
+- filename placeholder: binary_01
 
 ### 识图（找图）
 
+对应 `images.findImage(img, template[, options])`。
+
 ```
-[模板来源: ┌──────▼┐]
-           │ 本地图片│
-           │ 上传    │
-           └────────┘
-[模板图片: ┌──────────▼┐]     (来源=本地时显示)
-           │ img_01    │
-           │ img_02    │
-           └───────────┘
-[相似度: ────●──── 0.80]
-[最多匹配: ┌─┐]
-[匹配算法: ┌──────────▼┐]
-           │ CCOEFF_NORMED│
-           │ CCORR_NORMED │
-           │ SQDIFF_NORMED│
-           └──────────────┘
-[限定区域: □]                 (展开后显示 x/y/w/h)
-[文件名: ┌──────────┐]
+[相似度: ────●──── 0.90]
+[▸ 限定搜索区域]            (折叠面板，展开后显示 x/y/w/h)
 ```
 
-- template_source: el-radio-group (local/upload)
-- template_id: el-select，选项来自图片列表（v-if local）
 - threshold: el-slider (0.0-1.0, step 0.05)
-- max_count: el-input-number (min 1)
-- match_method: el-select
-- region 折叠面板: el-collapse，内含 x/y/w/h el-input-number
-- filename: el-input
+- 限定搜索区域: el-collapse accordion，内含 x/y/w/h el-input-number
+- filename placeholder: match_01
 
 ## 组件状态
 
@@ -123,34 +113,48 @@
 // 当前激活功能（已有）
 const activeFn = ref<string>('screenshot')
 
-// 各功能参数（已有 params 对象替换为分组的）
+// 各功能参数（从扁平结构重构为按功能分组的）
 const params = reactive({
   crop: { x: 0, y: 0, width: 100, height: 100, filename: '' },
-  grayscale: { method: 'bgr2gray', filename: '' },
-  threshold: { type: 'binary', method: 'fixed', threshold_value: 128, max_value: 255, filename: '' },
-  binary: { method: 'adaptive_mean', threshold: 128, block_size: 11, c_constant: 2, invert: false, filename: '' },
+  grayscale: { filename: '' },
+  threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
+  binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
   recognize: {
-    template_source: 'local', template_id: '',
-    threshold: 0.8, max_count: 1, match_method: 'ccoeff_normed',
+    threshold: 0.9,
     regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
     filename: ''
   },
 })
 
-// 各功能的参数字段列表，用于动态渲染
-const functionParams = {
-  screenshot: [],
-  crop: ['x', 'y', 'width', 'height', 'filename'],
-  grayscale: ['method', 'filename'],
-  threshold: ['type', 'method', 'threshold_value', 'max_value', 'filename'],
-  binary: ['method', 'threshold', 'block_size', 'c_constant', 'invert', 'filename'],
-  recognize: ['template_source', 'template_id', 'threshold', 'max_count', 'match_method', 'region', 'filename'],
-}
+// exec-area 的文件名输入框，按当前功能切换绑定
+const currentFilename = computed({
+  get: () => {
+    if (activeFn.value === 'screenshot') return ''
+    return (params as any)[activeFn.value]?.filename ?? ''
+  },
+  set: (val) => {
+    if (activeFn.value === 'screenshot') return
+    const p = (params as any)[activeFn.value]
+    if (p) p.filename = val
+  },
+})
+currentFilenamePlaceholder  // 根据 activeFn 返回对应 placeholder
 ```
+
+各功能对应的 filename placeholder：
+
+| 功能 | placeholder |
+|------|-------------|
+| screenshot | screenshot_01 |
+| crop | crop_01 |
+| grayscale | grayscale_01 |
+| threshold | threshold_01 |
+| binary | binary_01 |
+| recognize | match_01 |
 
 ## 布局
 
-参数区放在右侧功能面板，当前在 "适应窗口" 按钮下方、"执行"按钮上方。保持此整体布局不变，只替换内部的参数控件内容。
+参数区放在右侧功能面板，"适应窗口"按钮下方、"执行"按钮上方。保持此整体布局不变，只替换内部的参数控件内容。
 
 ## 涉及文件
 
