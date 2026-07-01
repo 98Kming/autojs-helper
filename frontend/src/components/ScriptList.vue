@@ -126,7 +126,7 @@ function openContextMenu(e: MouseEvent, name: string) {
 }
 
 function closeCtxMenu() {
-  ctxMenu.value = { visible: false }
+  ctxMenu.value = { visible: false, x: 0, y: 0 }
 }
 
 onMounted(() => document.addEventListener('click', closeCtxMenu))
