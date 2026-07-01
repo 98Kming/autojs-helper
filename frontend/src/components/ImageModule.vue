@@ -2,16 +2,6 @@
   <div class="image-module">
     <!-- 左栏：图片列表 -->
     <div class="image-list">
-      <div class="panel-header">
-        <span>图片列表</span>
-        <span class="header-right">
-          <el-button size="small" @click="uploadImages">上传</el-button>
-          <span class="count">{{ images.length }} 张</span>
-          <label class="select-all-label" v-if="images.length > 0">
-            <el-checkbox v-model="selectAll" size="small" /> 全选
-          </label>
-        </span>
-      </div>
       <div class="list-items-wrapper"
         @dragover.prevent="onDragOver"
         @dragleave.prevent="onDragLeave"
@@ -23,7 +13,6 @@
           :data="images"
           size="small"
           style="width: 100%"
-          :show-header="false"
           highlight-current-row
           @selection-change="onSelectionChange"
           @current-change="onRowChange"
@@ -31,6 +20,13 @@
           empty-text="暂无图片">
           <el-table-column type="selection" width="36" class-name="selection-col" />
           <el-table-column>
+            <template #header>
+              <div class="table-header-wrap">
+                <span>图片列表</span>
+                <span class="count">{{ images.length }} 张</span>
+                <el-button size="small" class="upload-btn" @click.stop="uploadImages">上传</el-button>
+              </div>
+            </template>
             <template #default="{ row }">
               <div class="item-name">{{ row.name }}</div>
               <div class="item-meta">{{ row.width }}×{{ row.height }} · {{ row.time }}</div>
@@ -273,16 +269,6 @@ const panelCollapsed = ref(false)
 // ---- 批量操作状态 ----
 const selectedIds = reactive(new Set<string>())
 const tableRef = ref()
-const selectAll = computed({
-  get: () => images.length > 0 && selectedIds.size === images.length,
-  set: (val: boolean) => {
-    if (val) {
-      images.forEach(row => tableRef.value!.toggleRowSelection(row, true))
-    } else {
-      tableRef.value!.clearSelection()
-    }
-  },
-})
 const onSelectionChange = (rows: ImageItem[]) => {
   selectedIds.clear()
   rows.forEach(r => selectedIds.add(r.id))
@@ -947,15 +933,21 @@ onBeforeUnmount(() => {
 .image-list .el-table .el-table__body-wrapper {
   flex: 1;
 }
-.image-list .item-name {
+.image-list .el-table .item-name {
   font-size: 12px; font-weight: 500;
   color: var(--el-text-color-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.image-list .item-meta {
+.image-list .el-table .item-meta {
   font-size: 10px;
   color: var(--el-text-color-disabled);
   margin-top: 2px;
+}
+.table-header-wrap {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+}
+.table-header-wrap .upload-btn {
+  margin-left: auto;
 }
 
 .panel-header {
@@ -963,16 +955,8 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--el-border-color-light);
   display: flex; justify-content: space-between; align-items: center;
 }
-.panel-header .count { font-size: 11px; color: var(--el-text-color-disabled); }
 
 /* 批量操作 */
-.header-right { display: flex; align-items: center; gap: 8px; }
-
-.select-all-label {
-  font-size: 11px; font-weight: 400; cursor: pointer;
-  display: flex; align-items: center; gap: 2px;
-}
-
 .image-list .el-table .el-table__row.current-row .item-name {
   color: var(--el-color-primary);
 }
