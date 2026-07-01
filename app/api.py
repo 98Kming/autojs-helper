@@ -55,18 +55,8 @@ class DeviceAPI:
                 from app.store import DeviceStore
                 self._store = DeviceStore(db_path)
                 self._devices = self._store.load_all()
-                online_ids = self._store.get_online_ids()
             except Exception as e:
                 print(f"[DeviceAPI] 持久化初始化失败，降级到内存模式: {e}", file=sys.stderr)
-                online_ids = []
-
-            # 后台自动重连，不阻塞启动
-            if online_ids:
-                threading.Thread(
-                    target=self._auto_reconnect_online,
-                    args=(online_ids,),
-                    daemon=True,
-                ).start()
 
     # ---- CRUD ----
 
@@ -162,6 +152,12 @@ class DeviceAPI:
         if self._store:
             self._store.close()
             self._store = None
+
+    def get_online_ids(self) -> list[str]:
+        """返回上次在线（status='online' 或 'reconnecting'）的设备 ID 列表"""
+        if self._store:
+            return self._store.get_online_ids()
+        return []
 
     def _auto_reconnect_online(self, online_ids: list[str]) -> None:
         """后台重连上次在线的设备"""
