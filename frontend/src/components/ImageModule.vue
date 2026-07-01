@@ -28,7 +28,9 @@
               </div>
             </template>
             <template #default="{ row }">
-              <div class="item-name">{{ row.name }}</div>
+              <el-tooltip :content="row.name" placement="top" :show-after="300">
+                <div class="item-name">{{ row.name }}</div>
+              </el-tooltip>
               <div class="item-meta">{{ row.width }}×{{ row.height }} · {{ row.time }}</div>
             </template>
           </el-table-column>
