@@ -631,7 +631,9 @@ function onDragOver(e: DragEvent) {
     isDragOver.value = true
   }
 }
-function onDragLeave() {
+function onDragLeave(e: DragEvent) {
+  const wrapper = e.currentTarget as HTMLElement
+  if (wrapper.contains(e.relatedTarget as Node)) return
   isDragOver.value = false
 }
 async function onDrop(e: DragEvent) {
@@ -679,7 +681,7 @@ function onPaste(e: ClipboardEvent) {
           ElMessage.success('已从剪贴板粘贴 1 张图片')
           await refreshImageList()
         }
-      })
+      }).catch(() => {})
     }
   }
 }
@@ -688,22 +690,13 @@ function onPaste(e: ClipboardEvent) {
 let resizeObs: ResizeObserver | null = null
 
 onMounted(async () => {
-  // 优先从后端获取真实数据
-  const api = window.pywebview?.api
-  if (api) {
-    try {
-      const list = await api.list_images()
-      if (list && list.length > 0) {
-        images.length = 0
-        images.push(...list.map(item => ({ ...item, dataUrl: '' })))
-      }
-    } catch {
-      // 获取失败，保留 mock 数据
-    }
-  }
-  // 生成占位图
+  // 从后端加载真实数据
+  await refreshImageList()
+  // 若后端无数据，生成占位图
   images.forEach(img => {
-    img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
+    if (!img.dataUrl) {
+      img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
+    }
   })
   // 初始化选中图片
   const initialImg = images.find(i => i.id === selectedId.value)
@@ -758,8 +751,6 @@ onBeforeUnmount(() => {
   display: flex; justify-content: space-between; align-items: center;
 }
 .panel-header .count { font-size: 11px; color: var(--el-text-color-disabled); }
-
-.list-items { overflow: auto; padding: 8px; }
 
 .list-item {
   padding: 8px; border-radius: 6px; cursor: pointer;
