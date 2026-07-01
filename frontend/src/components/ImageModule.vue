@@ -5,23 +5,32 @@
       <div class="panel-header">
         <span>图片列表</span>
         <span class="header-right">
+          <el-button size="small" @click="uploadImages">上传</el-button>
           <span class="count">{{ images.length }} 张</span>
           <label class="select-all-label" v-if="images.length > 0">
             <el-checkbox v-model="selectAll" size="small" /> 全选
           </label>
         </span>
       </div>
-      <div class="list-items">
-        <div v-for="img in images" :key="img.id"
-          :class="['list-item', { active: selectedId === img.id }]"
-          @click="selectedId = img.id">
-          <div class="item-row">
-            <el-checkbox size="small"
-              :checked="selectedIds.has(img.id)"
-              @click.stop="toggleSelect(img.id)" />
-            <div class="item-info">
-              <div class="item-name">📷 {{ img.name }}</div>
-              <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
+      <div class="list-items-wrapper"
+        @dragover.prevent="onDragOver"
+        @dragleave.prevent="onDragLeave"
+        @drop.prevent="onDrop">
+        <div v-if="isDragOver" class="drag-overlay">
+          <div class="drag-hint">释放以上传图片</div>
+        </div>
+        <div class="list-items">
+          <div v-for="img in images" :key="img.id"
+            :class="['list-item', { active: selectedId === img.id }]"
+            @click="selectedId = img.id">
+            <div class="item-row">
+              <el-checkbox size="small"
+                :checked="selectedIds.has(img.id)"
+                @click.stop="toggleSelect(img.id)" />
+              <div class="item-info">
+                <div class="item-name">📷 {{ img.name }}</div>
+                <div class="item-meta">{{ img.width }}×{{ img.height }} · {{ img.time }}</div>
+              </div>
             </div>
           </div>
         </div>
@@ -562,10 +571,136 @@ async function batchDownload() {
   }
 }
 
+// ---- 上传功能 ----
+async function uploadImages() {
+  const api = window.pywebview?.api
+  if (!api) {
+    ElMessage.info('上传功能需要 pywebview 环境')
+    return
+  }
+  try {
+    const result = await api.import_images()
+    if (result.cancelled) return
+    if (result.imported && result.imported.length > 0) {
+      ElMessage.success(`已导入 ${result.imported.length} 张图片`)
+    }
+    if (result.failed && result.failed.length > 0) {
+      ElMessage.warning(`${result.failed.length} 张导入失败`)
+    }
+    await refreshImageList()
+  } catch (e) {
+    ElMessage.error('上传失败: ' + String(e))
+  }
+}
+
+async function saveBase64Image(filename: string, dataBase64: string) {
+  const api = window.pywebview?.api
+  if (!api) return false
+  try {
+    const result = await api.save_image(filename, dataBase64)
+    return result.success
+  } catch {
+    return false
+  }
+}
+
+async function refreshImageList() {
+  const api = window.pywebview?.api
+  if (!api) return
+  try {
+    const list = await api.list_images()
+    if (list) {
+      images.length = 0
+      images.push(...list.map(item => ({ ...item, dataUrl: '' })))
+      images.forEach(img => {
+        if (!img.dataUrl) {
+          img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
+        }
+      })
+      selectedIds.clear()
+    }
+  } catch {
+    // 刷新失败不覆盖当前列表
+  }
+}
+
+const isDragOver = ref(false)
+
+function onDragOver(e: DragEvent) {
+  if (e.dataTransfer?.types.includes('Files')) {
+    isDragOver.value = true
+  }
+}
+function onDragLeave() {
+  isDragOver.value = false
+}
+async function onDrop(e: DragEvent) {
+  isDragOver.value = false
+  const files = e.dataTransfer?.files
+  if (!files || files.length === 0) return
+  const imageFiles = Array.from(files).filter(f =>
+    /\.(png|jpg|jpeg|bmp|gif|webp)$/i.test(f.name)
+  )
+  if (imageFiles.length === 0) return
+
+  let successCount = 0
+  for (const file of imageFiles) {
+    const dataBase64 = await fileToBase64(file)
+    if (dataBase64 && await saveBase64Image(file.name, dataBase64)) {
+      successCount++
+    }
+  }
+  ElMessage.success(`已导入 ${successCount} 张图片`)
+  await refreshImageList()
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = reader.result as string
+      resolve(result.split(',')[1] || '')
+    }
+    reader.onerror = () => resolve('')
+    reader.readAsDataURL(file)
+  })
+}
+
+function onPaste(e: ClipboardEvent) {
+  const items = e.clipboardData?.items
+  if (!items) return
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (!file) continue
+      const filename = `clipboard_${new Date().toISOString().replace(/[:.-]/g, '').slice(0, 15)}.png`
+      fileToBase64(file).then(async (b64) => {
+        if (b64 && await saveBase64Image(filename, b64)) {
+          ElMessage.success('已从剪贴板粘贴 1 张图片')
+          await refreshImageList()
+        }
+      })
+    }
+  }
+}
+
 // ---- 生命周期 ----
 let resizeObs: ResizeObserver | null = null
 
 onMounted(async () => {
+  // 优先从后端获取真实数据
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const list = await api.list_images()
+      if (list && list.length > 0) {
+        images.length = 0
+        images.push(...list.map(item => ({ ...item, dataUrl: '' })))
+      }
+    } catch {
+      // 获取失败，保留 mock 数据
+    }
+  }
   // 生成占位图
   images.forEach(img => {
     img.dataUrl = generatePlaceholder(img.name, img.width, img.height)
@@ -593,11 +728,14 @@ onMounted(async () => {
     })
     resizeObs.observe(container)
   }
+  // 注册粘贴监听
+  document.addEventListener('paste', onPaste)
 })
 
 onBeforeUnmount(() => {
   resizeObs?.disconnect()
   resizeObs = null
+  document.removeEventListener('paste', onPaste)
 })
 </script>
 
@@ -621,7 +759,7 @@ onBeforeUnmount(() => {
 }
 .panel-header .count { font-size: 11px; color: var(--el-text-color-disabled); }
 
-.list-items { flex: 1; overflow: auto; padding: 8px; }
+.list-items { overflow: auto; padding: 8px; }
 
 .list-item {
   padding: 8px; border-radius: 6px; cursor: pointer;
@@ -768,4 +906,25 @@ onBeforeUnmount(() => {
   padding: 10px; border-top: 1px solid var(--el-border-color-light);
 }
 .exec-btn { width: 100%; margin-top: 6px; }
+
+/* 上传功能 */
+.list-items-wrapper {
+  flex: 1; overflow: hidden;
+  position: relative;
+  display: flex; flex-direction: column;
+}
+.list-items-wrapper .list-items {
+  flex: 1; overflow: auto; padding: 8px;
+}
+.drag-overlay {
+  position: absolute; inset: 0; z-index: 10;
+  background: rgba(64, 158, 255, 0.06);
+  border: 2px dashed var(--el-color-primary);
+  border-radius: 8px; margin: 4px;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.drag-hint {
+  font-size: 14px; color: var(--el-color-primary); font-weight: 600;
+}
 </style>
