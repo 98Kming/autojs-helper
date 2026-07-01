@@ -160,6 +160,14 @@ class DeviceConnection:
             req.add_header("Content-Type", "application/json")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("message", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"exec 失败: {msg}") from e
         except Exception as e:
             raise ConnectionError(f"exec 失败: {e}") from e
 
