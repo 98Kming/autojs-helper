@@ -90,6 +90,95 @@ class ImageAPI:
         """返回图片列表（不含 dataUrl，前端按需加载）"""
         return self._scan_images()
 
+    def import_images(self) -> dict:
+        """弹出原生文件选择对话框，复制选中的图片到 image_dir
+
+        返回: {"success": True, "imported": ["f1.png", ...], "failed": [...], "cancelled": False}
+              或 {"success": False, "cancelled": True}（用户取消）
+        """
+        try:
+            file_paths = webview.windows[0].create_file_dialog(
+                webview.OPEN_DIALOG,
+                allow_multiple=True,
+                file_types=('图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)',),
+            )
+        except Exception:
+            # fallback: tkinter
+            import tkinter.filedialog
+            from tkinter import Tk
+            root = Tk()
+            root.withdraw()
+            file_paths = tkinter.filedialog.askopenfilenames(
+                title="选择要导入的图片",
+                filetypes=[("图片文件", "*.png *.jpg *.jpeg *.bmp *.gif *.webp")],
+            )
+            root.destroy()
+            file_paths = list(file_paths) if file_paths else None
+
+        if not file_paths:
+            return {"success": False, "cancelled": True}
+
+        imported = []
+        failed = []
+        for fpath in file_paths:
+            if not os.path.isfile(fpath):
+                failed.append({"file": fpath, "reason": "文件不存在"})
+                continue
+            ext = os.path.splitext(fpath)[1].lower()
+            if ext not in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
+                failed.append({"file": os.path.basename(fpath), "reason": "不支持的图片格式"})
+                continue
+
+            dst = self._unique_path(os.path.basename(fpath))
+            try:
+                shutil.copy2(fpath, dst)
+                imported.append(os.path.basename(dst))
+            except OSError as e:
+                failed.append({"file": os.path.basename(fpath), "reason": str(e)})
+
+        return {
+            "success": len(failed) == 0,
+            "imported": imported,
+            "failed": failed,
+            "cancelled": False,
+        }
+
+    def save_image(self, filename: str, data_base64: str) -> dict:
+        """保存 base64 图片数据到 image_dir
+
+        返回: {"success": True, "id": "filename.png"}
+              或 {"success": False, "reason": "..."}
+        """
+        if ".." in filename or "/" in filename or "\\" in filename:
+            return {"success": False, "reason": "非法文件名"}
+        try:
+            import base64
+            raw = base64.b64decode(data_base64)
+        except Exception:
+            return {"success": False, "reason": "base64 解码失败"}
+
+        dst = self._unique_path(filename)
+        try:
+            with open(dst, 'wb') as f:
+                f.write(raw)
+            return {"success": True, "id": os.path.basename(dst)}
+        except OSError as e:
+            return {"success": False, "reason": str(e)}
+
+    def _unique_path(self, filename: str) -> str:
+        """生成不冲突的文件路径，同名时自动加数字后缀"""
+        dst = os.path.join(self._image_dir, filename)
+        if not os.path.exists(dst):
+            return dst
+        base, ext = os.path.splitext(filename)
+        for i in range(1, 100):
+            dst = os.path.join(self._image_dir, f"{base}_{i}{ext}")
+            if not os.path.exists(dst):
+                return dst
+        # 极低概率：100 个同名已存在，用时间戳
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        return os.path.join(self._image_dir, f"{base}_{ts}{ext}")
+
     def delete_images(self, ids: list[str]) -> dict:
         """批量删除图片文件
 

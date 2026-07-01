@@ -9,20 +9,55 @@ from app.image_api import ImageAPI
 
 
 class _RootAPI:
-    """组合 DeviceAPI + ImageAPI，保持向后兼容"""
+    """组合 DeviceAPI + ImageAPI
+
+    pywebview 5 用 dir()/inspect 在启动时扫描可用方法，
+    因此必须显式定义所有转发方法，不能用 __getattr__ 动态代理。
+    """
+
     def __init__(self, db_path=None):
         self._device = DeviceAPI(db_path)
         self._image = ImageAPI()
 
-    def __getattr__(self, name):
-        # 优先 device，兜底 image
-        for fallback in (self._device, self._image):
-            if hasattr(fallback, name):
-                return getattr(fallback, name)
-        raise AttributeError(name)
+    # ---- DeviceAPI 转发 ----
+
+    def add_device(self, name: str, ip: str, port: int) -> dict:
+        return self._device.add_device(name, ip, port)
+
+    def remove_device(self, device_id: str) -> None:
+        return self._device.remove_device(device_id)
+
+    def list_devices(self) -> list[dict]:
+        return self._device.list_devices()
+
+    def get_device(self, device_id: str):
+        return self._device.get_device(device_id)
+
+    def connect_device(self, device_id: str) -> dict:
+        return self._device.connect_device(device_id)
+
+    def disconnect_device(self, device_id: str) -> dict:
+        return self._device.disconnect_device(device_id)
 
     def close(self):
         self._device.close()
+
+    # ---- ImageAPI 转发 ----
+
+    def list_images(self) -> list[dict]:
+        return self._image.list_images()
+
+    def delete_images(self, ids: list[str]) -> dict:
+        return self._image.delete_images(ids)
+
+    def download_images(self, ids: list[str]) -> dict:
+        return self._image.download_images(ids)
+
+    def import_images(self) -> dict:
+        return self._image.import_images()
+
+    def save_image(self, filename: str, data_base64: str) -> dict:
+        return self._image.save_image(filename, data_base64)
 
 
 def get_frontend_url():
