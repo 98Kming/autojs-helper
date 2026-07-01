@@ -1,4 +1,4 @@
-"""暴露给前端 JS 的脚本管理 + 代码执行 API"""
+"""暴露给前端 JS 的脚本管理 API"""
 
 import os
 import time
@@ -52,8 +52,6 @@ class ScriptAPI:
                 "mtime": stat.st_mtime,
             })
         results.sort(key=lambda x: x["mtime"], reverse=True)
-        for r in results:
-            r["mtime"] = r["mtime"]
         return results
 
     def script_read(self, name: str) -> dict:

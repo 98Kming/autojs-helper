@@ -1,11 +1,8 @@
-"""ScriptAPI 脚本管理 + 代码执行测试"""
+"""ScriptAPI 脚本管理测试"""
 
 import os
 import tempfile
-import json
-import threading
 import time as t
-from http.server import HTTPServer, BaseHTTPRequestHandler
 
 import pytest
 
