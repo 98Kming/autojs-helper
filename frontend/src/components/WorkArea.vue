@@ -39,7 +39,7 @@ const activeTab = ref('image')
 }
 
 .work-tabs :deep(.el-tabs__content) {
-  flex: 1;
+  flex: 1; overflow: hidden;
 }
 
 .work-tabs :deep(.el-tab-pane) {
