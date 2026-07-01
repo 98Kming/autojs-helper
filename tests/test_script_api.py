@@ -67,8 +67,7 @@ class TestScriptCRUD:
         api.script_rename("a.js", "b.js")
         names = [s["name"] for s in api.script_list()]
         assert "a.js" not in names
-        # 应该变成 b(1).js 或类似
-        assert any(n.startswith("b") for n in names)
+        assert "b(1).js" in names
         assert "b.js" in names
 
     def test_save_duplicate_name(self, api):
@@ -77,7 +76,7 @@ class TestScriptCRUD:
         api.script_save("test.js", "second")
         names = [s["name"] for s in api.script_list()]
         assert "test.js" in names
-        assert any(n.startswith("test(") for n in names)
+        assert "test(1).js" in names
 
     def test_save_path_traversal_prevention(self, api):
         """防止路径穿越攻击"""
@@ -85,6 +84,14 @@ class TestScriptCRUD:
             api.script_save("../outside.js", "content")
         with pytest.raises(ValueError):
             api.script_read("../outside.js")
+        with pytest.raises(ValueError):
+            api.script_delete("../outside.js")
+
+    def test_rename_path_traversal(self, api):
+        """重命名时防止路径穿越"""
+        api.script_save("safe.js", "content")
+        with pytest.raises(ValueError):
+            api.script_rename("safe.js", "../outside.js")
 
     def test_list_sorted_by_mtime_desc(self, api):
         api.script_save("old.js", "old")
