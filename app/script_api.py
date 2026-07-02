@@ -160,3 +160,58 @@ class ScriptAPI:
                         "elapsed_ms": 0,
                     })
         return results
+
+    def screenshot(self, device_id: str, timeout: float = 30.0) -> dict:
+        """单设备截图
+
+        Args:
+            device_id: 设备 ID
+            timeout: 超时秒数
+
+        Returns:
+            dict: {"device_id": str, "success": bool, "data": bytes | None, "error": str | None}
+        """
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+        try:
+            raw_bytes = conn.screenshot(timeout=timeout)
+            return {
+                "device_id": device_id,
+                "success": True,
+                "data": raw_bytes,
+                "error": None,
+            }
+        except ConnectionError as e:
+            return {
+                "device_id": device_id,
+                "success": False,
+                "data": None,
+                "error": str(e),
+            }
+
+    def screenshot_multi(self, device_ids: list[str], timeout: float = 30.0) -> list[dict]:
+        """多设备并行截图
+
+        Args:
+            device_ids: 设备 ID 列表
+            timeout: 超时秒数
+
+        Returns:
+            list[dict]: 每个设备的截图结果
+        """
+        import concurrent.futures
+        results = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(device_ids)) as executor:
+            fut_map = {executor.submit(self.screenshot, did, timeout): did for did in device_ids}
+            for future in concurrent.futures.as_completed(fut_map):
+                try:
+                    results.append(future.result())
+                except Exception as e:
+                    results.append({
+                        "device_id": fut_map[future],
+                        "success": False,
+                        "data": None,
+                        "error": str(e),
+                    })
+        return results

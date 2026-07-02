@@ -144,6 +144,31 @@ class TestCodeExec:
             assert r["device_id"] in ("dev_1", "dev_2")
             assert "elapsed_ms" in r
 
+    def test_screenshot_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.screenshot("nonexistent")
+
+    def test_screenshot_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        result = api.screenshot("dev_1")
+        assert result["success"] is True
+        assert isinstance(result["data"], bytes)
+        assert len(result["data"]) > 0
+        assert result["device_id"] == "dev_1"
+        assert result["error"] is None
+
+    def test_screenshot_multi(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        api.add_device_connection("dev_2", host, port)
+        results = api.screenshot_multi(["dev_1", "dev_2"])
+        assert len(results) == 2
+        for r in results:
+            assert r["success"] is True
+            assert isinstance(r["data"], bytes)
+            assert r["device_id"] in ("dev_1", "dev_2")
+
 
 # --- Mock HTTP Server ---
 
@@ -155,6 +180,19 @@ def mock_server():
         def do_GET(self):
             if self.path == "/ping":
                 self._send_json(200, json.dumps({"status": "ok"}).encode())
+            elif self.path == "/screenshot":
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                minimal_png = bytes.fromhex(
+                    "89504e470d0a1a0a0000000d49484452"
+                    "00010000000108060000001f15c48900"
+                    "00000a49444154789c62600000000200"
+                    "0141f98bc20000000049454e44ae4260"
+                    "82"
+                )
+                self.send_header("Content-Length", str(len(minimal_png)))
+                self.end_headers()
+                self.wfile.write(minimal_png)
             else:
                 self.send_response(404)
                 self.end_headers()
