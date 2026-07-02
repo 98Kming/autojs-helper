@@ -150,6 +150,11 @@
                   <el-input-number v-model="params.crop.height" size="small" :min="1" controls-position="right" />
                 </div>
               </div>
+              <div class="param-row" style="justify-content: flex-start; padding: 4px 0;">
+                <el-checkbox v-model="params.crop.appendCoords" size="small">
+                  文件名拼接坐标
+                </el-checkbox>
+              </div>
             </template>
 
             <!-- 灰度化 -->
@@ -327,7 +332,7 @@ const functions = [
 ]
 
 const params = reactive({
-  crop: { x: 0, y: 0, width: 100, height: 100, filename: '' },
+  crop: { x: 0, y: 0, width: 100, height: 100, filename: '', appendCoords: true },
   grayscale: { filename: '' },
   threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
   binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
