@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.connection import DeviceConnection
+from app.image_api import ImageAPI
 
 
 class ScriptAPI:
@@ -215,3 +216,61 @@ class ScriptAPI:
                         "error": str(e),
                     })
         return results
+
+    def find_image_on_device(self, device_id: str, img_id: str,
+                              threshold: float = 0.7,
+                              region: dict | None = None,
+                              image_api: ImageAPI | None = None) -> dict:
+        """将本地图片作为模板发送到设备进行匹配
+
+        Args:
+            device_id: 设备 ID
+            img_id: 图片 ID（模板）
+            threshold: 匹配阈值
+            region: 可选搜索区域
+            image_api: ImageAPI 实例（用于读取图片数据）
+
+        Returns:
+            dict: {"device_id", "success", "matches", "matchCount", "error"}
+        """
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+
+        if not image_api:
+            return {
+                "device_id": device_id, "success": False,
+                "matches": [], "matchCount": 0,
+                "error": "缺少 image_api",
+            }
+
+        img_result = image_api.get_image_data(img_id)
+        if not img_result["success"]:
+            return {
+                "device_id": device_id, "success": False,
+                "matches": [], "matchCount": 0,
+                "error": img_result.get("reason", "图片读取失败"),
+            }
+
+        # 从 dataUrl 中提取 base64
+        data_url = img_result["dataUrl"]
+        b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
+
+        try:
+            resp = conn.find_image(b64, threshold=threshold, region=region)
+            matches = resp.get("matches", [])
+            return {
+                "device_id": device_id,
+                "success": True,
+                "matches": matches,
+                "matchCount": len(matches),
+                "error": None,
+            }
+        except ConnectionError as e:
+            return {
+                "device_id": device_id,
+                "success": False,
+                "matches": [],
+                "matchCount": 0,
+                "error": str(e),
+            }

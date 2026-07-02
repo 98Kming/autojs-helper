@@ -8,7 +8,14 @@ import time as t
 
 import pytest
 
+from app.image_api import ImageAPI
 from app.script_api import ScriptAPI
+
+
+@pytest.fixture
+def image_api():
+    with tempfile.TemporaryDirectory() as d:
+        yield ImageAPI(image_dir=d)
 
 
 class TestScriptCRUD:
@@ -169,6 +176,27 @@ class TestCodeExec:
             assert isinstance(r["data"], bytes)
             assert r["device_id"] in ("dev_1", "dev_2")
 
+    def test_find_image_on_device(self, api, mock_server, image_api):
+        host, port, _ = mock_server
+        # 创建并保存一张小图片作为模板
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        save_result = image_api.save_image("template.png", b64)
+        assert save_result["success"]
+
+        api.add_device_connection("dev1", host, port)
+        result = api.find_image_on_device("dev1", "template.png", threshold=0.8, image_api=image_api)
+        assert result["success"]
+        assert result["matchCount"] == 1
+        assert result["matches"][0]["x"] == 100
+
 
 # --- Mock HTTP Server ---
 
@@ -200,6 +228,16 @@ def mock_server():
         def do_POST(self):
             if self.path == "/exec":
                 self._send_json(200, json.dumps({"status": "success", "result": "exec_ok"}).encode())
+            elif self.path == "/find-image":
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                req = json.loads(body)
+                assert "image" in req
+                data = json.dumps({
+                    "success": True,
+                    "matches": [{"x": 100, "y": 200, "similarity": 0.95}],
+                    "matchCount": 1,
+                }).encode()
+                self._send_json(200, data)
             else:
                 self.send_response(404)
                 self.end_headers()

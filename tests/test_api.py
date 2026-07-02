@@ -73,6 +73,18 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
             type(self).script_log.append(req.get("script", ""))
             data = json.dumps(self.exec_response).encode("utf-8")
             self._send_json(self.exec_status, data)
+        elif self.path == "/find-image":
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            req = json.loads(body)
+            assert "image" in req
+            data = json.dumps({
+                "success": True,
+                "matches": [
+                    {"x": 100, "y": 200, "similarity": 0.95},
+                ],
+                "matchCount": 1,
+            }).encode("utf-8")
+            self._send_json(200, data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -192,6 +204,20 @@ class TestDeviceConnection:
         conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
         with pytest.raises(ConnectionError):
             conn.screenshot()
+
+    def test_find_image_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        result = conn.find_image(b64, threshold=0.8)
+        assert result["success"]
+        assert result["matchCount"] == 1
+        assert result["matches"][0]["x"] == 100
+
+    def test_find_image_connection_error(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.find_image("b64data")
 
     def test_get_device_info_success(self, mock_server):
         host, port, _ = mock_server

@@ -9,6 +9,7 @@ from pathlib import Path
 import webview
 from app.api import DeviceAPI
 from app.image_api import ImageAPI
+from app.image_process import ImageProcessAPI
 from app.script_api import ScriptAPI
 
 
@@ -23,6 +24,7 @@ class _RootAPI:
         self._device = DeviceAPI(db_path)
         self._image = ImageAPI()
         self._script = ScriptAPI()
+        self._image_proc = ImageProcessAPI(self._image)
 
         # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
         try:
@@ -98,6 +100,30 @@ class _RootAPI:
 
     def get_image_data(self, img_id: str) -> dict:
         return self._image.get_image_data(img_id)
+
+    # ---- ImageProcessAPI 转发 ----
+
+    def crop_image(self, img_id: str, x: int, y: int, w: int, h: int,
+                    filename: str | None = None) -> dict:
+        return self._image_proc.crop_image(img_id, x, y, w, h, filename=filename)
+
+    def grayscale_image(self, img_id: str, filename: str | None = None) -> dict:
+        return self._image_proc.grayscale_image(img_id, filename=filename)
+
+    def threshold_image(self, img_id: str, type: str, thresh: int, maxval: int,
+                        filename: str | None = None) -> dict:
+        return self._image_proc.threshold_image(img_id, type, thresh, maxval, filename=filename)
+
+    def adaptive_threshold(self, img_id: str, method: str, type: str,
+                            maxval: int, block: int, c: int,
+                            filename: str | None = None) -> dict:
+        return self._image_proc.adaptive_threshold(img_id, method, type, maxval, block, c, filename=filename)
+
+    def find_image_on_device(self, device_id: str, img_id: str,
+                              threshold: float = 0.7,
+                              region: dict | None = None) -> dict:
+        return self._script.find_image_on_device(device_id, img_id, threshold=threshold,
+                                                  region=region, image_api=self._image)
 
     # ---- ScriptAPI 转发 ----
 

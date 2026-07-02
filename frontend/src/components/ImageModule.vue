@@ -72,6 +72,14 @@
           style="position: fixed; pointer-events: none; z-index: 1000;
             border: 2px solid rgba(255,255,255,0.8);
             border-radius: 4px; box-shadow: 0 2px 12px rgba(0,0,0,0.3);" />
+        <canvas v-if="activeFn === 'crop' && selectedImage"
+          ref="cropCanvasRef"
+          class="crop-overlay"
+          @mousedown="onCropMouseDown"
+          @mousemove="onCropMouseMove"
+          @mouseup="onCropMouseUp"
+          @mouseleave="onCropMouseLeave"
+        />
         <div class="info-bar" v-if="selectedImage">
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
@@ -214,8 +222,8 @@
                 <el-slider v-model="params.recognize.threshold" :min="0" :max="1" :step="0.05" size="small" />
               </div>
               <div class="param-group">
-                <el-collapse accordion>
-                  <el-collapse-item title="限定搜索区域">
+                <el-collapse accordion v-model="recognizeRegionOpen">
+                  <el-collapse-item title="限定搜索区域" name="region">
                     <div class="param-row">
                       <div class="param-group half">
                         <label class="param-label">X</label>
@@ -239,6 +247,23 @@
                   </el-collapse-item>
                 </el-collapse>
               </div>
+              <!-- 识图结果 -->
+              <div v-if="recognizeResults.length > 0" class="recognize-results">
+                <div class="results-header">识图结果</div>
+                <div v-for="dr in recognizeResults" :key="dr.device_id" class="device-result">
+                  <div class="device-label">{{ dr.device_id.slice(0, 8) }}</div>
+                  <div v-if="dr.error" class="result-error">{{ dr.error }}</div>
+                  <div v-else-if="dr.matches.length === 0" class="result-empty">未找到匹配</div>
+                  <div v-else>
+                    <div v-for="(m, i) in dr.matches" :key="i"
+                      class="match-item">
+                      <span class="match-idx">{{ i + 1 }}</span>
+                      <span class="match-coords">({{ m.x }}, {{ m.y }})</span>
+                      <span class="match-sim">{{ m.similarity.toFixed(4) }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </template>
           </div>
           <div class="exec-area">
@@ -246,7 +271,7 @@
               <label class="param-label">文件名</label>
               <el-input v-model="currentFilename" size="small" :placeholder="currentFilenamePlaceholder" />
             </div>
-            <el-button type="primary" size="small" class="exec-btn" @click="executeScreenshot">▶ 执行</el-button>
+            <el-button type="primary" size="small" class="exec-btn" @click="executeByFunction">▶ 执行</el-button>
           </div>
         </div>
       </div>
@@ -323,22 +348,42 @@ const currentFilename = computed({
   set: (val: string) => {
     if (activeFn.value === 'screenshot') return
     const p = (params as any)[activeFn.value]
-    if (p) p.filename = val
+    if (p) {
+      p.filename = val
+      filenameCustomized.value = true
+    }
   },
 })
 
-// 当前功能对应的文件名 placeholder
+// 当前功能对应的文件名 placeholder（仅截图功能显示默认示例）
 const currentFilenamePlaceholder = computed(() => {
-  const map: Record<string, string> = {
-    screenshot: 'screenshot_01',
-    crop: 'crop_01',
-    grayscale: 'grayscale_01',
-    threshold: 'threshold_01',
-    binary: 'binary_01',
-    recognize: 'match_01',
-  }
-  return map[activeFn.value] ?? ''
+  if (activeFn.value === 'screenshot') return ''
+  const p = (params as any)[activeFn.value]
+  return p?.filename || ''
 })
+
+// 根据当前功能和参数自动生成建议文件名
+function updateSuggestedFilename() {
+  if (filenameCustomized.value) return
+  const fn = activeFn.value
+  if (fn === 'crop') {
+    const p = params.crop
+    const x2 = p.x + p.width
+    const y2 = p.y + p.height
+    if (p.width > 0 && p.height > 0) {
+      params.crop.filename = `${p.x}_${p.y}_${x2}_${y2}.png`
+    }
+  } else if (fn === 'grayscale' && selectedImage.value) {
+    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    params.grayscale.filename = `${base}_gray.png`
+  } else if (fn === 'threshold' && selectedImage.value) {
+    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    params.threshold.filename = `${base}_threshold.png`
+  } else if (fn === 'binary' && selectedImage.value) {
+    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    params.binary.filename = `${base}_binary.png`
+  }
+}
 
 // ---- 图片预览状态 ----
 const selectedImage = ref<ImageItem | null>(null)
@@ -363,6 +408,25 @@ const lastMousePos = ref({ x: 0, y: 0 })
 const isDragging = ref(false)
 const dragStartPos = ref({ x: 0, y: 0 })
 const dragStartPan = ref({ x: 0, y: 0 })
+
+// ---- 裁剪覆盖层状态 ----
+const cropCanvasRef = ref<HTMLCanvasElement | null>(null)
+const isCropping = ref(false)
+const cropStart = ref({ x: 0, y: 0 })
+
+// 文件名是否曾被用户手动编辑
+const filenameCustomized = ref(false)
+
+// 识图搜索区域折叠状态（空 = 折叠）
+const recognizeRegionOpen = ref('')
+
+// 识图结果
+interface DeviceMatchResult {
+  device_id: string
+  matches: { x: number; y: number; similarity: number }[]
+  error?: string | null
+}
+const recognizeResults = ref<DeviceMatchResult[]>([])
 
 let sourceCanvas: HTMLCanvasElement | null = null
 
@@ -640,6 +704,43 @@ watch(selectedId, async (id) => {
   } else {
     selectedImage.value = null
   }
+  // 切换选中图片 → 清空识图结果
+  recognizeResults.value = []
+})
+
+// 裁剪参数变更 → 重绘裁剪框 + 更新文件名
+watch(() => [params.crop.x, params.crop.y, params.crop.width, params.crop.height], () => {
+  if (activeFn.value === 'crop') {
+    updateSuggestedFilename()
+    nextTick(() => drawCropOverlay())
+  }
+})
+
+// 切换功能 → 重置 → 生成建议文件名 → 重绘
+watch(activeFn, (fn) => {
+  filenameCustomized.value = false
+  updateSuggestedFilename()
+  // 离开识图 → 清空结果
+  if (fn !== 'recognize') {
+    recognizeResults.value = []
+  }
+  if (fn === 'crop') {
+    nextTick(() => drawCropOverlay())
+  }
+})
+
+// 切换选中图片 → 更新灰度化/阈值化/二值化/识图的建议文件名
+watch(selectedImage, () => {
+  if (!filenameCustomized.value && activeFn.value !== 'screenshot' && activeFn.value !== 'crop') {
+    updateSuggestedFilename()
+  }
+})
+
+// 缩放/平移 → 重绘裁剪框
+watch([zoomLevel, panOffset], () => {
+  if (activeFn.value === 'crop') {
+    drawCropOverlay()
+  }
 })
 
 // ---- 批量操作 ----
@@ -836,6 +937,211 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => resolve('')
     reader.readAsDataURL(file)
   })
+}
+
+// ---- 图像处理功能路由 ----
+
+async function executeByFunction() {
+  switch (activeFn.value) {
+    case 'screenshot': return executeScreenshot()
+    case 'crop': return executeCrop()
+    case 'grayscale': return executeGrayscale()
+    case 'threshold': return executeThreshold()
+    case 'binary': return executeBinary()
+    case 'recognize': return executeFindImage()
+  }
+}
+
+function getCurrentImageId(): string | null {
+  return selectedImage.value?.id || null
+}
+
+async function executeCrop() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const p = params.crop
+  if (p.width <= 0 || p.height <= 0) { ElMessage.warning('请设置有效的裁剪区域'); return }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = p.filename || undefined
+    const result = await api.crop_image(imgId, p.x, p.y, p.width, p.height, fn)
+    if (result.success) {
+      ElMessage.success('裁剪成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '裁剪失败')
+    }
+  } catch (e) { ElMessage.error('裁剪失败: ' + String(e)) }
+}
+
+async function executeGrayscale() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = params.grayscale.filename || undefined
+    const result = await api.grayscale_image(imgId, fn)
+    if (result.success) {
+      ElMessage.success('灰度化成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '灰度化失败')
+    }
+  } catch (e) { ElMessage.error('灰度化失败: ' + String(e)) }
+}
+
+async function executeThreshold() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const p = params.threshold
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = p.filename || undefined
+    const result = await api.threshold_image(imgId, p.type, p.threshold_value, p.max_value, fn)
+    if (result.success) {
+      ElMessage.success('阈值化成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '阈值化失败')
+    }
+  } catch (e) { ElMessage.error('阈值化失败: ' + String(e)) }
+}
+
+async function executeBinary() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const p = params.binary
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = p.filename || undefined
+    const result = await api.adaptive_threshold(imgId, p.adaptive_method, p.threshold_type, p.max_value, p.block_size, p.c_constant, fn)
+    if (result.success) {
+      ElMessage.success('二值化成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '二值化失败')
+    }
+  } catch (e) { ElMessage.error('二值化失败: ' + String(e)) }
+}
+
+async function executeFindImage() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片作为模板'); return }
+  const ids = [...deviceSelectedIds.value]
+  if (ids.length === 0) { ElMessage.warning('请先在设备面板中勾选设备'); return }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('识图功能需要 pywebview 环境'); return }
+
+  const p = params.recognize
+  const region = recognizeRegionOpen.value === 'region'
+    ? { x: p.region_x, y: p.region_y, w: p.region_w, h: p.region_h }
+    : null
+
+  try {
+    const results = await Promise.all(ids.map(device_id =>
+      api.find_image_on_device(device_id, imgId, p.threshold, region)
+    ))
+    recognizeResults.value = results.map(r => ({
+      device_id: r.device_id,
+      matches: (r.success && r.matches) ? r.matches : [],
+      error: r.success ? null : (r.error || '未知错误'),
+    }))
+  } catch (e) { ElMessage.error('识图失败: ' + String(e)) }
+}
+
+// ---- 裁剪覆盖层 ----
+
+function getImageCoords(clientX: number, clientY: number): { x: number; y: number } | null {
+  const container = previewContainerRef.value
+  if (!container || !selectedImage.value) return null
+  const rect = container.getBoundingClientRect()
+  const mx = clientX - rect.left
+  const my = clientY - rect.top
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  return {
+    x: Math.round((mx - tx) / zoomLevel.value),
+    y: Math.round((my - ty) / zoomLevel.value),
+  }
+}
+
+function onCropMouseDown(e: MouseEvent) {
+  if (e.button !== 0 || activeFn.value !== 'crop') return
+  // 放大镜追踪
+  lastMousePos.value = { x: e.clientX, y: e.clientY }
+  tryShowMagnifier(e.clientX, e.clientY)
+  const coords = getImageCoords(e.clientX, e.clientY)
+  if (!coords) return
+  isCropping.value = true
+  cropStart.value = coords
+  params.crop.x = coords.x
+  params.crop.y = coords.y
+  params.crop.width = 0
+  params.crop.height = 0
+}
+
+function onCropMouseMove(e: MouseEvent) {
+  // 放大镜追踪（不论是否正在裁剪）
+  lastMousePos.value = { x: e.clientX, y: e.clientY }
+  tryShowMagnifier(e.clientX, e.clientY)
+
+  if (!isCropping.value || activeFn.value !== 'crop') return
+  const coords = getImageCoords(e.clientX, e.clientY)
+  if (!coords) return
+  const x = Math.min(cropStart.value.x, coords.x)
+  const y = Math.min(cropStart.value.y, coords.y)
+  const w = Math.abs(coords.x - cropStart.value.x)
+  const h = Math.abs(coords.y - cropStart.value.y)
+  params.crop.x = Math.max(0, x)
+  params.crop.y = Math.max(0, y)
+  params.crop.width = Math.min(w, (selectedImage.value?.width || 0) - params.crop.x)
+  params.crop.height = Math.min(h, (selectedImage.value?.height || 0) - params.crop.y)
+  drawCropOverlay()
+}
+
+function onCropMouseUp() {
+  isCropping.value = false
+}
+
+function onCropMouseLeave() {
+  isCropping.value = false
+  mouseOnImage.value = false
+}
+
+function drawCropOverlay() {
+  const canvas = cropCanvasRef.value
+  if (!canvas || !selectedImage.value) return
+  const ctx = canvas.getContext('2d')!
+  const container = previewContainerRef.value!
+  canvas.width = container.clientWidth
+  canvas.height = container.clientHeight
+
+  const { x, y, width, height } = params.crop
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const sc = zoomLevel.value
+
+  if (width <= 0 || height <= 0) return
+
+  // 半透明遮罩
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  // 清空选区
+  ctx.clearRect(tx + x * sc, ty + y * sc, width * sc, height * sc)
+
+  // 选区边框
+  ctx.strokeStyle = '#409eff'
+  ctx.lineWidth = 2
+  ctx.strokeRect(tx + x * sc, ty + y * sc, width * sc, height * sc)
 }
 
 // ---- 截图功能 ----
@@ -1075,6 +1381,30 @@ onBeforeUnmount(() => {
 .zoom-btn:hover:not(:disabled) { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .zoom-label { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
 .fit-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+.crop-overlay {
+  position: absolute; top: 0; left: 0;
+  width: 100%; height: 100%;
+  cursor: crosshair; z-index: 5;
+}
+
+/* 识图结果列表 */
+.recognize-results {
+  border-top: 1px solid var(--el-border-color-light);
+  padding: 8px 4px; max-height: 200px; overflow-y: auto;
+}
+.results-header { font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); margin-bottom: 4px; }
+.device-result { margin-bottom: 6px; }
+.device-label { font-size: 10px; color: var(--el-color-primary); margin-bottom: 2px; }
+.match-item {
+  display: flex; gap: 4px; font-size: 11px; padding: 2px 4px;
+  border-radius: 3px; align-items: center;
+}
+.match-idx { color: var(--el-text-color-secondary); min-width: 14px; }
+.match-coords { color: var(--el-text-color-primary); flex: 1; }
+.match-sim { color: var(--el-color-warning); font-size: 10px; }
+.result-error { font-size: 11px; color: var(--el-color-danger); }
+.result-empty { font-size: 11px; color: var(--el-text-color-disabled); }
 
 /* 右栏：功能面板 */
 .function-panel {

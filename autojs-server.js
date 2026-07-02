@@ -178,6 +178,53 @@ function handleScreenshot(outputStream) {
     }
 }
 
+function handleFindImage(outputStream, body) {
+    try {
+        var params = JSON.parse(body);
+        if (!params.image) {
+            sendJson(outputStream, 400, { success: false, error: "缺少 image 字段" });
+            return;
+        }
+        var template = images.fromBase64(params.image);
+        if (!template) {
+            sendJson(outputStream, 400, { success: false, error: "模板图片解码失败" });
+            return;
+        }
+        var screen = captureScreen();
+        if (!screen) {
+            template.recycle();
+            sendJson(outputStream, 500, { success: false, error: "截图失败" });
+            return;
+        }
+        var threshold = params.threshold || 0.7;
+        var options = { threshold: threshold };
+        if (params.region) {
+            options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
+        }
+        var result = images.matchTemplate(screen, template, options);
+        screen.recycle();
+        template.recycle();
+
+        var matches = [];
+        if (result && result.matches) {
+            for (var i = 0; i < result.matches.length; i++) {
+                matches.push({
+                    x: result.matches[i].point.x,
+                    y: result.matches[i].point.y,
+                    similarity: result.matches[i].similarity,
+                });
+            }
+        }
+        sendJson(outputStream, 200, {
+            success: true,
+            matches: matches,
+            matchCount: matches.length,
+        });
+    } catch (e) {
+        sendJson(outputStream, 500, { success: false, error: e.message || String(e) });
+    }
+}
+
 function handle404(outputStream, path) {
     sendJson(outputStream, 404, { status: "error", message: "端点不存在: " + path });
 }
@@ -196,6 +243,8 @@ function route(method, path, outputStream, body, headers) {
         handleExec(outputStream, body, headers);
     } else if (path === "/screenshot" && method === "GET") {
         handleScreenshot(outputStream);
+    } else if (path === "/find-image" && method === "POST") {
+        handleFindImage(outputStream, body);
     } else {
         handle404(outputStream, path);
     }
