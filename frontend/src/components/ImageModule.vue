@@ -734,7 +734,7 @@ watch(activeFn, (fn) => {
 
 // 切换选中图片 → 更新灰度化/阈值化/二值化/识图的建议文件名
 watch(selectedImage, () => {
-  if (!filenameCustomized.value && activeFn.value !== 'screenshot' && activeFn.value !== 'crop') {
+  if (!filenameCustomized.value && activeFn.value !== 'screenshot') {
     updateSuggestedFilename()
   }
 })
