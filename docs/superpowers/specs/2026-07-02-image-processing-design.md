@@ -33,7 +33,7 @@ Content-Type: application/json
 {
   "image": "<base64>",              // 模板图片 base64
   "threshold": 0.7,                 // 匹配阈值 (0~1)
-  "region": {"x":0, "y":0, "w":100, "h":100}  // 可选搜索区域
+  "region": [x, y, w, h]           // 可选搜索区域（数组格式，AutoJS API 要求）
 }
 
 处理流程:
@@ -50,43 +50,57 @@ Content-Type: application/json
 
 - 注册到 `route()` 函数，与 `/screenshot` 同级
 - 使用 `images.matchTemplate` 而非 `findImage`，返回多个匹配点
+- 注意：`options.region` 必须传数组 `[x, y, w, h]`，传对象会报 Invalid region
 
 ### 3. app/image_process.py — 新增 ImageProcessAPI
 
 ```python
+def _imread_unicode(path: str) -> np.ndarray | None:
+    """用 Python open（支持 Unicode 路径）代替 cv2.imread
+    cv2.imread 在 Windows+Python 3.13 UTF-8 模式下，
+    ANSI API 会把中文路径通过 CP936 重编码，导致文件名乱码。"""
+
+def _imwrite_unicode(path: str, img: np.ndarray) -> bool:
+    """用 Python open 代替 cv2.imwrite，同上原因"""
+
 class ImageProcessAPI:
     def __init__(self, image_api: ImageAPI):
         self.image_api = image_api  # 复用图片目录和 _unique_path
 
-    def crop_image(self, img_id: str, x: int, y: int, w: int, h: int) -> dict:
+    def crop_image(self, img_id: str, x: int, y: int, w: int, h: int,
+                   filename: str | None = None) -> dict:
         """裁剪: 数组切片 img[y:y+h, x:x+w]"""
 
-    def grayscale_image(self, img_id: str) -> dict:
+    def grayscale_image(self, img_id: str, filename: str | None = None) -> dict:
         """灰度化: cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)"""
 
-    def threshold_image(self, img_id: str, type: str, thresh: int, maxval: int) -> dict:
+    def threshold_image(self, img_id: str, type: str, thresh: int, maxval: int,
+                        filename: str | None = None) -> dict:
         """阈值化: cv2.threshold(img, thresh, maxval, type)"""
 
     def adaptive_threshold(self, img_id: str, method: str, type: str,
-                           maxval: int, block: int, c: int) -> dict:
+                           maxval: int, block: int, c: int,
+                           filename: str | None = None) -> dict:
         """自适应阈值: cv2.adaptiveThreshold(img, maxval, method, type, block, c)"""
 ```
 
 各方法通用流程：
 1. `image_api._get_image_path(img_id)` 获取图片路径
-2. `cv2.imread(str(path))` 加载图片
+2. `_imread_unicode(path)` 加载图片（Python open + cv2.imdecode，兼容中文路径）
 3. 执行处理逻辑
-4. `cv2.imwrite(str(new_path), result)` 保存到图片目录
+4. `_imwrite_unicode(path, result)` 保存（cv2.imencode + Python open）
 5. 返回 `{"success": true, "filename": "xxx.png"}`
 
 **文件名规则：**
 
-| 功能 | 文件名格式 | 示例 |
-|------|-----------|------|
-| 裁剪 | `{x1}_{y1}_{x2}_{y2}.png` | `10_20_110_100.png` |
+| 功能 | 默认文件名格式 | 示例 |
+|------|---------------|------|
+| 裁剪 | `_{x1}_{y1}_{x2}_{y2}.png` | `_10_20_110_100.png` |
 | 灰度化 | `{原文件名}_gray.png` | `screenshot_001_gray.png` |
 | 阈值化 | `{原文件名}_threshold.png` | `screenshot_001_threshold.png` |
 | 二值化 | `{原文件名}_binary.png` | `screenshot_001_binary.png` |
+
+所有方法支持可选 `filename` 参数，传值时使用自定义文件名代替默认规则。
 
 **OpenCV 参数映射：**
 
@@ -148,10 +162,10 @@ def find_image_on_device(self, device_id: str, img_id: str,
 
 新增 5 个方法到 `_RootAPI`：
 ```python
-def crop_image(self, img_id, x, y, w, h):       → ImageProcessAPI.crop_image()
-def grayscale_image(self, img_id):               → ImageProcessAPI.grayscale_image()
-def threshold_image(self, img_id, type, thresh, maxval): → ImageProcessAPI.threshold_image()
-def adaptive_threshold(self, img_id, method, type, maxval, block, c): → ImageProcessAPI.adaptive_threshold()
+def crop_image(self, img_id, x, y, w, h, filename=None): → ImageProcessAPI.crop_image()
+def grayscale_image(self, img_id, filename=None):         → ImageProcessAPI.grayscale_image()
+def threshold_image(self, img_id, type, thresh, maxval, filename=None): → ImageProcessAPI.threshold_image()
+def adaptive_threshold(self, img_id, method, type, maxval, block, c, filename=None): → ImageProcessAPI.adaptive_threshold()
 def find_image_on_device(self, device_id, img_id, threshold, region): → ScriptAPI.find_image_on_device()
 ```
 
@@ -173,33 +187,41 @@ async function executeByFunction() {
     case 'grayscale':   return executeGrayscale()
     case 'threshold':   return executeThreshold()
     case 'binary':      return executeBinary()
-    case 'findImage':   return executeFindImage()
+    case 'recognize':   return executeFindImage()
   }
 }
 ```
 
 **裁剪交互 — 预览区拖拽选框 + 参数双向同步：**
 
-- 在预览区 `activeFn === 'crop'` 时叠加一个 canvas 覆盖层
-- mousedown → 记录起始坐标（转换为图片坐标，考虑 scale + translate）
-- mousemove → 实时绘制选区（半透明遮罩 + 亮框）
+- 在预览区 `activeFn === 'crop'` 时叠加一个 canvas 覆盖层（z-index: 5, cursor: crosshair）
+- 裁剪 canvas 拦截鼠标事件，不影响缩放滚轮但禁用拖拽平移
+- mousedown → 记录起始坐标（考虑 scale + translate 转换到图片坐标）
+- mousemove → 实时绘制选区（半透明遮罩 + 亮框），同时保持放大镜功能
 - mouseup → 计算 {x, y, w, h} → 回填到 el-input-number
-- 裁剪模式下禁用平移拖拽（缩放手势保留）
-- el-input-number 变更 → watch → 重绘 canvas 裁剪框
+- el-input-number 变更 → watch → 重绘裁剪框 + 更新文件名
+- 缩放/平移时裁剪框跟随变换
+
+**文件名参数联动：**
+- 切换功能时自动生成建议文件名填入输入框（裁剪 → `_{x}_{y}_{x2}_{y2}.png`，灰度化/阈值化/二值化 → `{原图名}_gray/threshold/binary.png`）
+- 用户手动编辑后停止自动更新（`filenameCustomized` 标记）
+- 执行时传 `params.*.filename` 到后端，后端支持可选 `filename` 参数
 
 **通用执行函数模式 (crop/grayscale/threshold/binary)：**
-1. 检查是否选中了图片（有 `currentImage`）
-2. 收集参数（从 reactive 状态读取）
-3. 调对应 API
+1. 检查是否选中了图片
+2. 收集参数 + 自定义文件名
+3. 调对应 API（传 filename）
 4. 失败 → ElMessage.error
 5. 成功 → ElMessage.success → refreshImageList() → 选中新图片
 
-**executeFindImage() — 识图执行：**
-1. 检查是否选中了图片作为模板
-2. 检查是否有已勾选的设备
-3. 调 api.find_image_on_device(img_id, threshold, region)
-4. 返回匹配坐标 → ElMessageBox 弹窗显示匹配列表
-5. 可选：在预览区标注匹配位置
+**executeFindImage() — 识图执行与结果展示：**
+1. 检查是否选中了图片作为模板，是否勾选了设备
+2. 调 `api.find_image_on_device(img_id, threshold, region)`
+3. 结果不弹窗，写入 `recognizeResults` 响应式状态
+4. 功能栏 params-area 下方内联渲染匹配列表（设备名、序号、坐标、相似度）
+5. 点击执行时传 `{x, y, w, h}` 对象，设备端转数组 `[x, y, w, h]` 再传入 matchTemplate
+6. 支持限定搜索区域折叠面板，折叠时 region 传 null
+7. 切换功能/切换图片时自动清空结果
 
 ## 边界情况
 

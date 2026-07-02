@@ -371,7 +371,7 @@ function updateSuggestedFilename() {
     const x2 = p.x + p.width
     const y2 = p.y + p.height
     if (p.width > 0 && p.height > 0) {
-      params.crop.filename = `${p.x}_${p.y}_${x2}_${y2}.png`
+      params.crop.filename = `_${p.x}_${p.y}_${x2}_${y2}.png`
     }
   } else if (fn === 'grayscale' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.[^.]+$/, '')

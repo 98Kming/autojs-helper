@@ -8,6 +8,35 @@ import numpy as np
 from app.image_api import ImageAPI
 
 
+def _imread_unicode(path: str) -> np.ndarray | None:
+    """用 Python open（支持 Unicode 路径）代替 cv2.imread 读取图片
+
+    cv2.imread 在 Windows 上通过 ANSI API 打开文件，Python 3.13+ UTF-8 模式下
+    中文字符会被 CP936 重编码，导致读写不一致。
+    """
+    try:
+        with open(path, 'rb') as f:
+            buf = f.read()
+        arr = np.frombuffer(buf, dtype=np.uint8)
+        return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    except OSError:
+        return None
+
+
+def _imwrite_unicode(path: str, img: np.ndarray) -> bool:
+    """用 Python open 代替 cv2.imwrite 写入图片，同上原因"""
+    ext = os.path.splitext(path)[1]
+    success, buf = cv2.imencode(ext, img)
+    if not success:
+        return False
+    try:
+        with open(path, 'wb') as f:
+            f.write(buf.tobytes())
+        return True
+    except OSError:
+        return False
+
+
 class ImageProcessAPI:
     """图像处理 API，通过 window.pywebview.api 暴露给前端"""
 
@@ -45,14 +74,14 @@ class ImageProcessAPI:
 
     def _save_result(self, filename: str, img_array: np.ndarray) -> dict:
         dst = self._image_api._unique_path(filename)
-        cv2.imwrite(dst, img_array)
-        return {"success": True, "filename": os.path.basename(dst), "id": os.path.basename(dst)}
+        ok = _imwrite_unicode(dst, img_array)
+        return {"success": ok, "filename": os.path.basename(dst), "id": os.path.basename(dst)}
 
     def crop_image(self, img_id: str, x: int, y: int, w: int, h: int,
                    filename: str | None = None) -> dict:
         try:
             fpath = self._get_image_path(img_id)
-            img = cv2.imread(fpath)
+            img = _imread_unicode(fpath)
             if img is None:
                 return {"success": False, "reason": "图片加载失败"}
             h_img, w_img = img.shape[:2]
@@ -60,7 +89,7 @@ class ImageProcessAPI:
                 return {"success": False, "reason": "裁剪区域超出图片边界"}
             cropped = img[y:y + h, x:x + w]
             x2, y2 = x + w, y + h
-            name = filename if filename else f"{x}_{y}_{x2}_{y2}.png"
+            name = filename if filename else f"_{x}_{y}_{x2}_{y2}.png"
             return self._save_result(name, cropped)
         except (ValueError, FileNotFoundError) as e:
             return {"success": False, "reason": str(e)}
@@ -68,7 +97,7 @@ class ImageProcessAPI:
     def grayscale_image(self, img_id: str, filename: str | None = None) -> dict:
         try:
             fpath = self._get_image_path(img_id)
-            img = cv2.imread(fpath)
+            img = _imread_unicode(fpath)
             if img is None:
                 return {"success": False, "reason": "图片加载失败"}
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -81,7 +110,7 @@ class ImageProcessAPI:
                         filename: str | None = None) -> dict:
         try:
             fpath = self._get_image_path(img_id)
-            img = cv2.imread(fpath)
+            img = _imread_unicode(fpath)
             if img is None:
                 return {"success": False, "reason": "图片加载失败"}
             if len(img.shape) == 3:
@@ -100,7 +129,7 @@ class ImageProcessAPI:
                            filename: str | None = None) -> dict:
         try:
             fpath = self._get_image_path(img_id)
-            img = cv2.imread(fpath)
+            img = _imread_unicode(fpath)
             if img is None:
                 return {"success": False, "reason": "图片加载失败"}
             if len(img.shape) == 3:
