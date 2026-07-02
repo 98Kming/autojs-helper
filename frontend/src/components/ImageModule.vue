@@ -150,7 +150,7 @@
                   <el-input-number v-model="params.crop.height" size="small" :min="1" controls-position="right" />
                 </div>
               </div>
-              <div class="param-row" style="justify-content: flex-start; padding: 4px 0;">
+              <div class="param-row" style="padding: 4px 0;">
                 <el-checkbox v-model="params.crop.appendCoords" size="small">
                   文件名拼接坐标
                 </el-checkbox>
