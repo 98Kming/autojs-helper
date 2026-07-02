@@ -163,6 +163,21 @@ function handleExec(outputStream, body, headers) {
     }
 }
 
+function handleScreenshot(outputStream) {
+    try {
+        var img = captureScreen();
+        if (!img) {
+            sendJson(outputStream, 500, { status: "error", message: "截图失败：captureScreen 返回 null，请检查截图权限" });
+            return;
+        }
+        var bytes = images.toBytes(img, "png");
+        img.recycle();
+        sendBinaryResponse(outputStream, 200, "OK", "image/png", bytes);
+    } catch (e) {
+        sendJson(outputStream, 500, { status: "error", message: e.message || String(e) });
+    }
+}
+
 function handle404(outputStream, path) {
     sendJson(outputStream, 404, { status: "error", message: "端点不存在: " + path });
 }
@@ -179,6 +194,8 @@ function route(method, path, outputStream, body, headers) {
         handleInfo(outputStream);
     } else if (path === "/exec" && method === "POST") {
         handleExec(outputStream, body, headers);
+    } else if (path === "/screenshot" && method === "GET") {
+        handleScreenshot(outputStream);
     } else {
         handle404(outputStream, path);
     }
