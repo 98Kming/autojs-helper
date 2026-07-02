@@ -1,8 +1,10 @@
 """autojs-helper 桌面应用入口"""
 
+import base64
 import os
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 import webview
 from app.api import DeviceAPI
@@ -114,6 +116,22 @@ class _RootAPI:
 
     def code_exec_multi(self, device_ids: list[str], code: str) -> list[dict]:
         return self._script.code_exec_multi(device_ids, code)
+
+    def screenshot_multi(self, device_ids: list[str]) -> list[dict]:
+        """多设备截图并保存到图片库"""
+        results = self._script.screenshot_multi(device_ids)
+        for r in results:
+            if r["success"] and r["data"]:
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                device_tag = r["device_id"][:8]
+                filename = f"screenshot_{device_tag}_{ts}.png"
+                b64_data = base64.b64encode(r["data"]).decode("ascii")
+                save_result = self._image.save_image(filename, b64_data)
+                r["filename"] = save_result.get("id", filename)
+            else:
+                r["filename"] = None
+            r.pop("data", None)  # pywebview 无法序列化 bytes
+        return results
 
 
 def get_frontend_url():
