@@ -246,7 +246,7 @@
               <label class="param-label">文件名</label>
               <el-input v-model="currentFilename" size="small" :placeholder="currentFilenamePlaceholder" />
             </div>
-            <el-button type="primary" size="small" class="exec-btn">▶ 执行</el-button>
+            <el-button type="primary" size="small" class="exec-btn" @click="executeScreenshot">▶ 执行</el-button>
           </div>
         </div>
       </div>
@@ -257,6 +257,8 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useDevices } from '@/composables/useDevices'
+const { selectedIds: deviceSelectedIds } = useDevices()
 
 interface ImageItem {
   id: string
@@ -834,6 +836,47 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => resolve('')
     reader.readAsDataURL(file)
   })
+}
+
+// ---- 截图功能 ----
+
+async function executeScreenshot() {
+  const ids = [...deviceSelectedIds.value]
+  if (ids.length === 0) {
+    ElMessage.warning('请先在设备面板中勾选要截图的设备')
+    return
+  }
+
+  const api = window.pywebview?.api
+  if (!api) {
+    ElMessage.info('截图功能需要 pywebview 环境')
+    return
+  }
+
+  try {
+    const results: {
+      device_id: string; success: boolean; filename?: string | null; error?: string | null
+    }[] = await api.screenshot_multi(ids)
+
+    let successCount = 0
+    for (const r of results) {
+      if (r.success) {
+        successCount++
+      } else {
+        ElMessage.error(`设备 ${r.device_id.slice(0, 8)} 截图失败: ${r.error || '未知错误'}`)
+      }
+    }
+
+    if (successCount > 0) {
+      ElMessage.success(`截图成功 ${successCount}/${results.length}`)
+      await refreshImageList()
+      if (images.length > 0) {
+        selectedId.value = images[0].id
+      }
+    }
+  } catch (e) {
+    ElMessage.error('截图失败: ' + String(e))
+  }
 }
 
 async function onPaste(e: ClipboardEvent) {
