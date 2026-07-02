@@ -47,6 +47,11 @@ declare global {
         code_exec_multi: (device_ids: string[], code: string) => Promise<{
           device_id: string; ip: string; result: string | null; error: string | null; elapsed_ms: number
         }[]>
+
+        // 截图
+        screenshot_multi: (device_ids: string[]) => Promise<{
+          device_id: string; success: boolean; filename?: string | null; error?: string | null
+        }[]>
       }
     }
   }
