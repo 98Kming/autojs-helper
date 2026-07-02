@@ -1,12 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import DevicePanel from './components/DevicePanel.vue'
 import WorkArea from './components/WorkArea.vue'
+import { useDevices } from '@/composables/useDevices'
+
+const { devices } = useDevices()
+const onlineDevices = computed(() =>
+  devices.value.filter(d => d.status === 'online')
+)
 </script>
 
 <template>
   <div class="app-shell">
     <DevicePanel />
-    <WorkArea />
+    <WorkArea :online-devices="onlineDevices" />
   </div>
 </template>
 

@@ -1,12 +1,15 @@
 """autojs-helper 桌面应用入口"""
 
+import base64
 import os
 import sys
 import threading
+from datetime import datetime
 from pathlib import Path
 import webview
 from app.api import DeviceAPI
 from app.image_api import ImageAPI
+from app.script_api import ScriptAPI
 
 
 class _RootAPI:
@@ -19,6 +22,29 @@ class _RootAPI:
     def __init__(self, db_path=None):
         self._device = DeviceAPI(db_path)
         self._image = ImageAPI()
+        self._script = ScriptAPI()
+
+        # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
+        try:
+            online_ids = self._device.get_online_ids()
+            if online_ids:
+                threading.Thread(
+                    target=self._auto_reconnect_online,
+                    args=(online_ids,),
+                    daemon=True,
+                ).start()
+        except Exception as e:
+            print(f"[_RootAPI] 自动重连初始化异常: {e}", file=sys.stderr)
+
+    def _auto_reconnect_online(self, online_ids: list[str]) -> None:
+        """后台重连上次在线的设备，通过 connect_device 同时注册 ScriptAPI 连接"""
+        for device_id in online_ids:
+            try:
+                self.connect_device(device_id)
+            except ConnectionError:
+                pass
+            except Exception as e:
+                print(f"[_RootAPI] 自动重连异常 {device_id}: {e}", file=sys.stderr)
 
         # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
         try:
@@ -57,9 +83,14 @@ class _RootAPI:
         return self._device.get_device(device_id)
 
     def connect_device(self, device_id: str) -> dict:
-        return self._device.connect_device(device_id)
+        result = self._device.connect_device(device_id)
+        dev = self._device.get_device(device_id)
+        if dev:
+            self._script.add_device_connection(device_id, dev["ip"], dev["port"])
+        return result
 
     def disconnect_device(self, device_id: str) -> dict:
+        self._script.remove_device_connection(device_id)
         return self._device.disconnect_device(device_id)
 
     def close(self):
@@ -84,6 +115,45 @@ class _RootAPI:
 
     def get_image_data(self, img_id: str) -> dict:
         return self._image.get_image_data(img_id)
+
+    # ---- ScriptAPI 转发 ----
+
+    def script_list(self) -> list[dict]:
+        return self._script.script_list()
+
+    def script_read(self, name: str) -> dict:
+        return self._script.script_read(name)
+
+    def script_save(self, name: str, content: str) -> dict:
+        return self._script.script_save(name, content)
+
+    def script_rename(self, old_name: str, new_name: str) -> dict:
+        return self._script.script_rename(old_name, new_name)
+
+    def script_delete(self, name: str) -> dict:
+        return self._script.script_delete(name)
+
+    def code_exec(self, device_id: str, code: str) -> dict:
+        return self._script.code_exec(device_id, code)
+
+    def code_exec_multi(self, device_ids: list[str], code: str) -> list[dict]:
+        return self._script.code_exec_multi(device_ids, code)
+
+    def screenshot_multi(self, device_ids: list[str]) -> list[dict]:
+        """多设备截图并保存到图片库"""
+        results = self._script.screenshot_multi(device_ids)
+        for r in results:
+            if r["success"] and r["data"]:
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+                device_tag = r["device_id"][:8]
+                filename = f"{device_tag}_{ts}.png"
+                b64_data = base64.b64encode(r["data"]).decode("ascii")
+                save_result = self._image.save_image(filename, b64_data)
+                r["filename"] = save_result.get("id", filename)
+            else:
+                r["filename"] = None
+            r.pop("data", None)  # pywebview 无法序列化 bytes
+        return results
 
 
 def get_frontend_url():

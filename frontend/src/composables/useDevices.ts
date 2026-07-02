@@ -47,9 +47,14 @@ function persistSelectedIds(ids: Set<string>) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...ids]))
   } catch { /* localStorage 不可用时忽略 */ }
 }
+
+/** 共享状态（模块级单例），确保多个组件调用 useDevices 读到同一份数据 */
+const _sharedDevices = ref<DeviceInfo[]>([])
+const _sharedSelectedIds = ref<Set<string>>(loadPersistedSelectedIds())
+
 export function useDevices() {
-  const devices = ref<DeviceInfo[]>([])
-  const selectedIds = ref<Set<string>>(new Set())
+  const devices = _sharedDevices
+  const selectedIds = _sharedSelectedIds
   let _pollTimer: ReturnType<typeof setInterval> | null = null
 
   const onlineCount = computed(() =>

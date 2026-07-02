@@ -5,7 +5,7 @@
         <ImageModule />
       </el-tab-pane>
       <el-tab-pane label="代码" name="code">
-        <div class="tab-placeholder">代码内容区</div>
+        <CodeModule :online-devices="onlineDevices" />
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -14,6 +14,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import ImageModule from './ImageModule.vue'
+import CodeModule from './CodeModule.vue'
+import type { DeviceInfo } from '@/types/device'
+
+defineProps<{
+  onlineDevices: DeviceInfo[]
+}>()
 
 const activeTab = ref('image')
 </script>
@@ -33,16 +39,10 @@ const activeTab = ref('image')
 }
 
 .work-tabs :deep(.el-tabs__content) {
-  flex: 1;
+  flex: 1; overflow: hidden;
 }
 
 .work-tabs :deep(.el-tab-pane) {
   height: 100%;
-}
-
-.tab-placeholder {
-  height: 100%;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--el-text-color-disabled); font-size: var(--el-font-size-base);
 }
 </style>

@@ -160,8 +160,44 @@ class DeviceConnection:
             req.add_header("Content-Type", "application/json")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("message", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"exec 失败: {msg}") from e
         except Exception as e:
             raise ConnectionError(f"exec 失败: {e}") from e
+
+    def screenshot(self, timeout: float = 30.0) -> bytes:
+        """GET /screenshot 获取设备截图，返回原始 PNG 字节
+
+        Args:
+            timeout: 超时秒数（截图可能耗时较长）
+
+        Returns:
+            bytes: PNG 图片数据
+
+        Raises:
+            ConnectionError
+        """
+        url = f"{self.base_url}/screenshot"
+        try:
+            req = urllib.request.Request(url, method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("message", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"screenshot 失败: {msg}") from e
+        except Exception as e:
+            raise ConnectionError(f"screenshot 失败: {e}") from e
 
     def get_device_info(self) -> dict:
         """GET /info 获取扩展设备信息

@@ -1,0 +1,221 @@
+"""ScriptAPI 脚本管理测试"""
+
+import json
+import os
+import tempfile
+import threading
+import time as t
+
+import pytest
+
+from app.script_api import ScriptAPI
+
+
+class TestScriptCRUD:
+    """脚本文件 CRUD 测试"""
+
+    @pytest.fixture
+    def script_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            yield d
+
+    @pytest.fixture
+    def api(self, script_dir):
+        return ScriptAPI(script_dir=script_dir)
+
+    def test_list_empty(self, api):
+        assert api.script_list() == []
+
+    def test_save_and_list(self, api):
+        api.script_save("test.js", "console.log('hello')")
+        lst = api.script_list()
+        names = [s["name"] for s in lst]
+        assert "test.js" in names
+
+    def test_save_and_read(self, api):
+        api.script_save("test.js", "console.log('hello')")
+        data = api.script_read("test.js")
+        assert data["name"] == "test.js"
+        assert data["content"] == "console.log('hello')"
+
+    def test_read_nonexistent(self, api):
+        with pytest.raises(FileNotFoundError):
+            api.script_read("nonexistent.js")
+
+    def test_delete(self, api):
+        api.script_save("test.js", "content")
+        api.script_delete("test.js")
+        assert api.script_list() == []
+
+    def test_delete_nonexistent(self, api):
+        api.script_delete("nonexistent.js")  # 不应抛异常
+
+    def test_rename(self, api):
+        api.script_save("old.js", "content")
+        api.script_rename("old.js", "new.js")
+        names = [s["name"] for s in api.script_list()]
+        assert "old.js" not in names
+        assert "new.js" in names
+        assert api.script_read("new.js")["content"] == "content"
+
+    def test_rename_nonexistent(self, api):
+        with pytest.raises(FileNotFoundError):
+            api.script_rename("nonexistent.js", "new.js")
+
+    def test_rename_to_existing(self, api):
+        """重命名到已存在的文件应自动加 (n) 后缀"""
+        api.script_save("a.js", "content a")
+        api.script_save("b.js", "content b")
+        api.script_rename("a.js", "b.js")
+        names = [s["name"] for s in api.script_list()]
+        assert "a.js" not in names
+        assert "b(1).js" in names
+        assert "b.js" in names
+
+    def test_save_duplicate_name(self, api):
+        """保存同名文件应自动加 (n) 后缀"""
+        api.script_save("test.js", "first")
+        api.script_save("test.js", "second")
+        names = [s["name"] for s in api.script_list()]
+        assert "test.js" in names
+        assert "test(1).js" in names
+
+    def test_save_path_traversal_prevention(self, api):
+        """防止路径穿越攻击"""
+        with pytest.raises(ValueError):
+            api.script_save("../outside.js", "content")
+        with pytest.raises(ValueError):
+            api.script_read("../outside.js")
+        with pytest.raises(ValueError):
+            api.script_delete("../outside.js")
+
+    def test_rename_path_traversal(self, api):
+        """重命名时防止路径穿越"""
+        api.script_save("safe.js", "content")
+        with pytest.raises(ValueError):
+            api.script_rename("safe.js", "../outside.js")
+
+    def test_list_sorted_by_mtime_desc(self, api):
+        api.script_save("old.js", "old")
+        t.sleep(0.05)
+        api.script_save("new.js", "new")
+        lst = api.script_list()
+        assert lst[0]["name"] == "new.js"
+
+    def test_list_excludes_non_js_files(self, api):
+        api.script_save("script.js", "content")
+        # 直接创建非 .js 文件
+        with open(os.path.join(api._script_dir, "readme.md"), "w") as f:
+            f.write("# readme")
+        lst = api.script_list()
+        assert all(s["name"].endswith(".js") for s in lst)
+
+
+class TestCodeExec:
+    """代码执行测试，使用 mock HTTP server"""
+
+    @pytest.fixture
+    def script_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            yield d
+
+    @pytest.fixture
+    def api(self, script_dir):
+        return ScriptAPI(script_dir=script_dir)
+
+    def test_code_exec_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.code_exec("nonexistent", "code")
+
+    def test_code_exec_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        result = api.code_exec("dev_1", "toast('hello')")
+        assert result["result"] is not None
+        assert result.get("error") is None
+
+    def test_code_exec_multi(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        api.add_device_connection("dev_2", host, port)
+        results = api.code_exec_multi(["dev_1", "dev_2"], "toast('hello')")
+        assert len(results) == 2
+        for r in results:
+            assert r["device_id"] in ("dev_1", "dev_2")
+            assert "elapsed_ms" in r
+
+    def test_screenshot_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.screenshot("nonexistent")
+
+    def test_screenshot_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        result = api.screenshot("dev_1")
+        assert result["success"] is True
+        assert isinstance(result["data"], bytes)
+        assert len(result["data"]) > 0
+        assert result["device_id"] == "dev_1"
+        assert result["error"] is None
+
+    def test_screenshot_multi(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev_1", host, port)
+        api.add_device_connection("dev_2", host, port)
+        results = api.screenshot_multi(["dev_1", "dev_2"])
+        assert len(results) == 2
+        for r in results:
+            assert r["success"] is True
+            assert isinstance(r["data"], bytes)
+            assert r["device_id"] in ("dev_1", "dev_2")
+
+
+# --- Mock HTTP Server ---
+
+@pytest.fixture
+def mock_server():
+    from http.server import HTTPServer, BaseHTTPRequestHandler
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/ping":
+                self._send_json(200, json.dumps({"status": "ok"}).encode())
+            elif self.path == "/screenshot":
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                minimal_png = bytes.fromhex(
+                    "89504e470d0a1a0a0000000d49484452"
+                    "00010000000108060000001f15c48900"
+                    "00000a49444154789c62600000000200"
+                    "0141f98bc20000000049454e44ae4260"
+                    "82"
+                )
+                self.send_header("Content-Length", str(len(minimal_png)))
+                self.end_headers()
+                self.wfile.write(minimal_png)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self):
+            if self.path == "/exec":
+                self._send_json(200, json.dumps({"status": "success", "result": "exec_ok"}).encode())
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def _send_json(self, status, data):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield "127.0.0.1", server.server_port, server
+    server.shutdown()
