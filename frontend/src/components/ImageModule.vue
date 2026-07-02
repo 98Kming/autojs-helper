@@ -967,14 +967,14 @@ async function executeCrop() {
   const api = window.pywebview?.api
   if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
   try {
-    let saveFilename = p.filename || undefined
+    let fn = p.filename || undefined
     if (p.appendCoords && p.filename) {
       const x2 = p.x + p.width
       const y2 = p.y + p.height
       const base = p.filename.replace(/\.[^.]+$/, '')
-      saveFilename = `${base}_${p.x}_${p.y}_${x2}_${y2}.png`
+      fn = `${base}_${p.x}_${p.y}_${x2}_${y2}.png`
     }
-    const result = await api.crop_image(imgId, p.x, p.y, p.width, p.height, saveFilename)
+    const result = await api.crop_image(imgId, p.x, p.y, p.width, p.height, fn)
     if (result.success) {
       ElMessage.success('裁剪成功')
       await refreshImageList()
