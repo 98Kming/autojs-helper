@@ -242,7 +242,7 @@
             </template>
           </div>
           <div class="exec-area">
-            <div class="param-group">
+            <div v-if="activeFn !== 'screenshot'" class="param-group">
               <label class="param-label">文件名</label>
               <el-input v-model="currentFilename" size="small" :placeholder="currentFilenamePlaceholder" />
             </div>
