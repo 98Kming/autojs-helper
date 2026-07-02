@@ -372,11 +372,9 @@ function updateSuggestedFilename() {
   if (filenameCustomized.value) return
   const fn = activeFn.value
   if (fn === 'crop') {
-    const p = params.crop
-    const x2 = p.x + p.width
-    const y2 = p.y + p.height
-    if (p.width > 0 && p.height > 0) {
-      params.crop.filename = `_${p.x}_${p.y}_${x2}_${y2}.png`
+    if (params.crop.width > 0 && params.crop.height > 0) {
+      const base = selectedImage.value?.name?.replace(/\.[^.]+$/, '') ?? 'crop'
+      params.crop.filename = `${base}_crop.png`
     }
   } else if (fn === 'grayscale' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
