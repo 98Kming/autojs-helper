@@ -48,6 +48,20 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
         elif self.path == "/info":
             data = json.dumps(self.info_response).encode("utf-8")
             self._send_json(self.info_status, data)
+        elif self.path == "/screenshot":
+            # 返回一个最小 1x1 PNG 的二进制数据
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            minimal_png = bytes.fromhex(
+                "89504e470d0a1a0a0000000d49484452"
+                "00010000000108060000001f15c48900"
+                "00000a49444154789c62600000000200"
+                "0141f98bc20000000049454e44ae4260"
+                "82"
+            )
+            self.send_header("Content-Length", str(len(minimal_png)))
+            self.end_headers()
+            self.wfile.write(minimal_png)
         else:
             self.send_response(404)
             self.end_headers()
@@ -164,6 +178,20 @@ class TestDeviceConnection:
         conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
         with pytest.raises(ConnectionError):
             conn.exec_script("anything")
+
+    def test_screenshot_success(self, mock_server):
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.screenshot()
+        assert isinstance(result, bytes)
+        assert len(result) > 0
+        # 验证是有效 PNG
+        assert result[:8] == b'\x89PNG\r\n\x1a\n'
+
+    def test_screenshot_connection_error(self):
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.screenshot()
 
     def test_get_device_info_success(self, mock_server):
         host, port, _ = mock_server
