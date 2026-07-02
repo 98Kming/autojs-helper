@@ -454,7 +454,7 @@ class TestDeviceAPI:
             # 预填充数据库
             from app.store import DeviceStore
             store = DeviceStore(path)
-            store.insert(DeviceInfo(id="d1", name="Pixel", ip="1.1.1.1", port=9319, status="offline"))
+            store.insert(DeviceInfo(id="d1", name="Pixel", ip="1.1.1.1", port=9319, status="offline", selected=True))
             store.insert(DeviceInfo(id="d2", name="Nexus", ip="2.2.2.2", port=9319, status="online"))
             store.close()
 
@@ -463,6 +463,11 @@ class TestDeviceAPI:
             assert len(devices) == 2
             names = {d["name"] for d in devices}
             assert names == {"Pixel", "Nexus"}
+            # selected 字段从 store 恢复
+            d1 = next(d for d in devices if d["id"] == "d1")
+            assert d1["selected"] is True
+            d2 = next(d for d in devices if d["id"] == "d2")
+            assert d2["selected"] is False
         finally:
             if 'api' in locals():
                 api.close()
@@ -567,6 +572,45 @@ class TestDeviceAPI:
             if 'api' in locals():
                 api.close()
             os.unlink(path)
+
+    def test_set_selected(self):
+        """set_selected 更新设备的 selected 状态并持久化"""
+        import tempfile
+        import os
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            api = DeviceAPI(db_path=path)
+            d = api.add_device("Pixel", "1.1.1.1", 9319)
+            dev_id = d["id"]
+
+            # 默认未勾选
+            assert api.get_device(dev_id)["selected"] is False
+
+            # 勾选
+            api.set_selected(dev_id, True)
+            assert api.get_device(dev_id)["selected"] is True
+
+            # 取消勾选
+            api.set_selected(dev_id, False)
+            assert api.get_device(dev_id)["selected"] is False
+
+            # 验证持久化到 store
+            from app.store import DeviceStore
+            store = DeviceStore(path)
+            loaded = store.load_all()
+            assert loaded[dev_id].selected is False
+            store.close()
+        finally:
+            if 'api' in locals():
+                api.close()
+            os.unlink(path)
+
+    def test_set_selected_unknown_device(self):
+        """set_selected 对不存在的设备应抛异常"""
+        api = DeviceAPI()
+        with pytest.raises(ValueError, match="设备不存在"):
+            api.set_selected("dev_nonexistent", True)
 
     def test_api_without_db_path_works(self):
         """无 db_path 的 DeviceAPI 仍正常工作（向后兼容）"""

@@ -82,6 +82,7 @@ class TestDeviceStore:
         assert d.ip == "192.168.1.100"
         assert d.port == 8030
         assert d.status == "offline"
+        assert d.selected is False
         # 运行时字段应为默认值
         assert d.latency is None
         assert d.resolution is None
@@ -118,6 +119,15 @@ class TestDeviceStore:
         assert len(devices) == 1
         assert devices["d1"].name == "New"
         assert devices["d1"].ip == "2.2.2.2"
+
+    def test_insert_overwrites_selected(self, store):
+        """重复插入相同 id 应覆盖 selected 字段"""
+        d = DeviceInfo(id="d1", name="A", ip="1.1.1.1", port=9319, status="offline", selected=True)
+        store.insert(d)
+        assert store.load_all()["d1"].selected is True
+        d.selected = False
+        store.insert(d)
+        assert store.load_all()["d1"].selected is False
 
     def test_corrupt_db_survives(self):
         """损坏的数据库文件 load_all 返回空，不抛异常"""

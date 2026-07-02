@@ -52,6 +52,9 @@ declare global {
         screenshot_multi: (device_ids: string[]) => Promise<{
           device_id: string; success: boolean; filename?: string | null; error?: string | null
         }[]>
+
+        // 勾选状态
+        set_selected: (device_id: string, selected: boolean) => Promise<Record<string, unknown>>
       }
     }
   }

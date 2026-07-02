@@ -15,6 +15,7 @@ export interface DeviceInfo {
   reconnectRetry: number
   reconnectMax: number
   autoReconnect: boolean
+  selected: boolean
 }
 
 /** 新建设备表单 */

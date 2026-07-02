@@ -46,29 +46,7 @@ class _RootAPI:
             except Exception as e:
                 print(f"[_RootAPI] 自动重连异常 {device_id}: {e}", file=sys.stderr)
 
-        # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
-        try:
-            online_ids = self._device.get_online_ids()
-            if online_ids:
-                threading.Thread(
-                    target=self._auto_reconnect_online,
-                    args=(online_ids,),
-                    daemon=True,
-                ).start()
-        except Exception as e:
-            print(f"[_RootAPI] 自动重连初始化异常: {e}", file=sys.stderr)
-
-    def _auto_reconnect_online(self, online_ids: list[str]) -> None:
-        """后台重连上次在线的设备，通过 connect_device 同时注册 ScriptAPI 连接"""
-        for device_id in online_ids:
-            try:
-                self.connect_device(device_id)
-            except ConnectionError:
-                pass
-            except Exception as e:
-                print(f"[_RootAPI] 自动重连异常 {device_id}: {e}", file=sys.stderr)
-
-    # ---- DeviceAPI 转发 ----
+        # ---- DeviceAPI 转发 ----
 
     def add_device(self, name: str, ip: str, port: int) -> dict:
         return self._device.add_device(name, ip, port)
@@ -95,6 +73,11 @@ class _RootAPI:
 
     def close(self):
         self._device.close()
+
+    # ---- 勾选状态 ----
+
+    def set_selected(self, device_id: str, selected: bool) -> dict:
+        return self._device.set_selected(device_id, selected)
 
     # ---- ImageAPI 转发 ----
 

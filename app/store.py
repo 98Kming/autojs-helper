@@ -1,4 +1,5 @@
 """设备列表 SQLite 持久化存储"""
+import json
 import sqlite3
 import sys
 from app.api import DeviceInfo
@@ -20,8 +21,20 @@ class DeviceStore:
                     ip          TEXT NOT NULL,
                     port        INTEGER NOT NULL DEFAULT 9319,
                     status      TEXT NOT NULL DEFAULT 'offline',
+                    selected    INTEGER NOT NULL DEFAULT 0,
                     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
                     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+                )
+            """)
+            # 向后兼容：为旧数据库添加 selected 列
+            try:
+                self._conn.execute("ALTER TABLE devices ADD COLUMN selected INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass  # 列已存在
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 )
             """)
             self._conn.commit()
@@ -41,7 +54,7 @@ class DeviceStore:
             return {}
         try:
             rows = self._conn.execute(
-                "SELECT id, name, ip, port, status FROM devices"
+                "SELECT id, name, ip, port, status, selected FROM devices"
             ).fetchall()
         except sqlite3.Error as e:
             print(f"[DeviceStore] load_all 失败: {e}", file=sys.stderr)
@@ -49,9 +62,10 @@ class DeviceStore:
 
         result: dict[str, DeviceInfo] = {}
         for row in rows:
-            dev_id, name, ip, port, status = row
+            dev_id, name, ip, port, status, selected = row
             result[dev_id] = DeviceInfo(
                 id=dev_id, name=name, ip=ip, port=port, status=status,
+                selected=bool(selected),
             )
         return result
 
@@ -76,15 +90,16 @@ class DeviceStore:
             return
         try:
             self._conn.execute(
-                """INSERT INTO devices (id, name, ip, port, status, updated_at)
-                   VALUES (?, ?, ?, ?, ?, datetime('now'))
+                """INSERT INTO devices (id, name, ip, port, status, selected, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
                    ON CONFLICT(id) DO UPDATE SET
                        name = excluded.name,
                        ip = excluded.ip,
                        port = excluded.port,
                        status = excluded.status,
+                       selected = excluded.selected,
                        updated_at = excluded.updated_at""",
-                (device.id, device.name, device.ip, device.port, device.status),
+                (device.id, device.name, device.ip, device.port, device.status, int(device.selected)),
             )
             self._conn.commit()
         except sqlite3.Error as e:
@@ -114,3 +129,31 @@ class DeviceStore:
             self._conn.commit()
         except sqlite3.Error as e:
             print(f"[DeviceStore] update_status 失败: {e}", file=sys.stderr)
+
+    # ---- 通用设置 ----
+
+    def set_setting(self, key: str, value: str) -> None:
+        """写入或覆盖设置"""
+        if not self._healthy:
+            return
+        try:
+            self._conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+            self._conn.commit()
+        except sqlite3.Error as e:
+            print(f"[DeviceStore] set_setting({key}) 失败: {e}", file=sys.stderr)
+
+    def get_setting(self, key: str) -> str | None:
+        """读取设置，不存在或失败返回 None"""
+        if not self._healthy:
+            return None
+        try:
+            row = self._conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (key,)
+            ).fetchone()
+            return row[0] if row else None
+        except sqlite3.Error as e:
+            print(f"[DeviceStore] get_setting({key}) 失败: {e}", file=sys.stderr)
+            return None

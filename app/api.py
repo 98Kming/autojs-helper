@@ -23,6 +23,7 @@ class DeviceInfo:
     reconnect_retry: int = 0
     reconnect_max: int = 10
     auto_reconnect: bool = True
+    selected: bool = False
 
     def to_dict(self):
         return {
@@ -38,6 +39,7 @@ class DeviceInfo:
             "reconnectRetry": self.reconnect_retry,
             "reconnectMax": self.reconnect_max,
             "autoReconnect": self.auto_reconnect,
+            "selected": self.selected,
         }
 
 
@@ -158,6 +160,19 @@ class DeviceAPI:
         if self._store:
             return self._store.get_online_ids()
         return []
+
+    # ---- 勾选状态 ----
+
+    def set_selected(self, device_id: str, selected: bool) -> dict:
+        """设置设备的勾选状态并持久化"""
+        with self._lock:
+            dev = self._devices.get(device_id)
+            if not dev:
+                raise ValueError(f"设备不存在: {device_id}")
+            dev.selected = selected
+            if self._store:
+                self._store.insert(dev)
+            return dev.to_dict()
 
     def _auto_reconnect_online(self, online_ids: list[str]) -> None:
         """后台重连上次在线的设备"""
