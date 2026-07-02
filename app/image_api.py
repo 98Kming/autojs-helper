@@ -277,6 +277,9 @@ class ImageAPI:
 
         if not target_dir:
             return {"success": False, "cancelled": True}
+        # pywebview create_file_dialog 始终返回 tuple，FOLDER 模式也是
+        if isinstance(target_dir, (tuple, list)):
+            target_dir = target_dir[0]
 
         copied = 0
         for fpath in valid_files:
