@@ -371,9 +371,9 @@ const currentFilenamePlaceholder = computed(() => {
 function updateSuggestedFilename() {
   if (filenameCustomized.value) return
   const fn = activeFn.value
-  if (fn === 'crop') {
+  if (fn === 'crop' && selectedImage.value) {
     if (params.crop.width > 0 && params.crop.height > 0) {
-      const base = selectedImage.value?.name?.replace(/\.[^.]+$/, '') ?? 'crop'
+      const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
       params.crop.filename = `${base}_crop.png`
     }
   } else if (fn === 'grayscale' && selectedImage.value) {
