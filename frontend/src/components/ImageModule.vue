@@ -1248,7 +1248,7 @@ onMounted(async () => {
     const img = images.find(i => i.id === selectedId.value)!
     await selectAndShowImage(img)
   }
-  // 监听容器尺寸变化
+  // 监听预览容器尺寸变化
   const container = previewContainerRef.value
   if (container) {
     resizeObs = new ResizeObserver(() => {
@@ -1289,9 +1289,25 @@ onBeforeUnmount(() => {
   --el-table-border-color: transparent;
   --el-table-bg-color: transparent;
   --el-table-tr-bg-color: transparent;
-}
-.image-list .el-table .el-table__body-wrapper {
+  /* 让表格在 flex 容器中收缩填充可用空间 */
   flex: 1;
+  min-height: 0;
+}
+/* 内层容器 flex 布局：表头占自身高度，表体填充剩余空间 */
+.image-list .el-table :deep(.el-table__inner-wrapper) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+/* 表体取剩余高度，内容超出时由 el-scrollbar 内部处理溢出 */
+.image-list .el-table :deep(.el-table__body-wrapper) {
+  flex: 1;
+  min-height: 0;
+}
+/* 强制显示纵向滚动条（Element Plus 通过 JS 设置 display:none 内联样式） */
+.image-list .el-table :deep(.el-table__body-wrapper .el-scrollbar__bar.is-vertical) {
+  display: block !important;
+  opacity: 0.6;
 }
 .image-list .el-table .item-name {
   font-size: 12px; font-weight: 500;

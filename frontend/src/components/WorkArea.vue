@@ -32,6 +32,7 @@ const activeTab = ref('image')
 
 .work-tabs {
   flex: 1; display: flex; flex-direction: column;
+  min-height: 0;
 }
 
 .work-tabs :deep(.el-tabs__header) {
