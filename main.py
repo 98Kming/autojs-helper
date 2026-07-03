@@ -131,10 +131,13 @@ class _RootAPI:
         return self._script.script_list()
 
     def script_read(self, name: str) -> dict:
-        return self._script.script_read(name)
+        try:
+            return self._script.script_read(name)
+        except FileNotFoundError:
+            return {"name": name, "content": None}
 
-    def script_save(self, name: str, content: str) -> dict:
-        return self._script.script_save(name, content)
+    def script_save(self, name: str, content: str, overwrite: bool = False) -> dict:
+        return self._script.script_save(name, content, overwrite)
 
     def script_rename(self, old_name: str, new_name: str) -> dict:
         return self._script.script_rename(old_name, new_name)

@@ -69,10 +69,19 @@ class ScriptAPI:
             content = f.read()
         return {"name": name, "content": content}
 
-    def script_save(self, name: str, content: str) -> dict:
-        """写入/创建脚本文件，同名时自动加后缀"""
+    def script_save(self, name: str, content: str, overwrite: bool = False) -> dict:
+        """写入/创建脚本文件
+
+        Args:
+            name: 文件名
+            content: 文件内容
+            overwrite: True 时覆盖同名文件，False 时自动加后缀避免冲突
+        """
         name = self._validate_name(name)
-        fpath = self._unique_path(name)
+        if overwrite:
+            fpath = os.path.join(self._script_dir, name)
+        else:
+            fpath = self._unique_path(name)
         with open(fpath, "w", encoding="utf-8") as f:
             f.write(content)
         return {"name": os.path.basename(fpath)}

@@ -2,8 +2,8 @@
   <div class="script-editor">
     <div class="editor-header">
       <span class="file-name">{{ isTemp ? '临时脚本' : fileName }}</span>
-      <span v-if="!isTemp" class="save-status" :class="{ dirty: isDirty }">
-        {{ isDirty ? '⚠️ 未保存' : '💾 已保存' }}
+      <span class="save-status" :class="saveStatusClass">
+        {{ saveStatusText }}
       </span>
     </div>
 
@@ -56,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import type { DeviceInfo } from '@/types/device'
 
 const props = defineProps<{
@@ -64,6 +64,7 @@ const props = defineProps<{
   content: string
   isTemp: boolean
   isDirty: boolean
+  tempCacheStatus?: 'saved' | 'saving' | 'error'
   onlineDevices: DeviceInfo[]
 }>()
 
@@ -75,6 +76,21 @@ const emit = defineEmits<{
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const selectedDeviceIds = ref<string[]>([])
+
+const saveStatusText = computed(() => {
+  if (props.isTemp) {
+    return props.tempCacheStatus === 'saving' ? '⏳ 缓存中...'
+      : props.tempCacheStatus === 'error' ? '❌ 缓存失败'
+      : props.isDirty ? '⚠️ 未保存' : '💾 已缓存'
+  }
+  return props.isDirty ? '⚠️ 未保存' : '💾 已保存'
+})
+
+const saveStatusClass = computed(() => {
+  if (props.isTemp && props.tempCacheStatus === 'error') return 'error'
+  if (props.isDirty) return 'dirty'
+  return ''
+})
 
 // 自动全选在线设备
 watch(() => props.onlineDevices, (devices) => {
@@ -142,6 +158,10 @@ watch(() => props.fileName, () => {
 
 .save-status.dirty {
   color: var(--el-color-warning);
+}
+
+.save-status.error {
+  color: var(--el-color-danger);
 }
 
 .editor-body {

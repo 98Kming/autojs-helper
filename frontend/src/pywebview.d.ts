@@ -35,8 +35,8 @@ declare global {
 
         // 脚本管理
         script_list: () => Promise<{ name: string; mtime: number }[]>
-        script_read: (name: string) => Promise<{ name: string; content: string }>
-        script_save: (name: string, content: string) => Promise<{ name: string }>
+        script_read: (name: string) => Promise<{ name: string; content: string | null }>
+        script_save: (name: string, content: string, overwrite?: boolean) => Promise<{ name: string }>
         script_rename: (old_name: string, new_name: string) => Promise<{ name: string }>
         script_delete: (name: string) => Promise<{}>
 

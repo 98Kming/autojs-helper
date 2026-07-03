@@ -111,9 +111,10 @@ const emit = defineEmits<{
 const search = ref('')
 
 const filteredScripts = computed(() => {
-  if (!search.value) return props.scripts
+  let list = props.scripts.filter(s => s.name !== '__temp__.js')
+  if (!search.value) return list
   const q = search.value.toLowerCase()
-  return props.scripts.filter(s => s.name.toLowerCase().includes(q))
+  return list.filter(s => s.name.toLowerCase().includes(q))
 })
 
 // ---- 右键菜单 ----

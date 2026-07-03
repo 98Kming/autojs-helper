@@ -16,6 +16,7 @@
           :content="editorContent"
           :is-temp="isTemp"
           :is-dirty="isDirty"
+          :temp-cache-status="tempCacheStatus"
           :online-devices="onlineDevices"
           @update:content="onContentChange"
           @save="onSaveScript"
@@ -35,10 +36,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import ScriptList from './ScriptList.vue'
 import ScriptEditor from './ScriptEditor.vue'
 import OutputConsole from './OutputConsole.vue'
+import { useTempScript } from '@/composables/useTempScript'
 import type { ScriptInfo, ExecOutput } from '@/types/script'
 import type { DeviceInfo } from '@/types/device'
 
@@ -55,8 +57,91 @@ const savedContent = ref('')  // 用于比较是否修改
 const isTemp = computed(() => currentScript.value === null)
 const isDirty = computed(() => editorContent.value !== savedContent.value)
 
-onMounted(() => {
-  loadScripts()
+const { cachedContent } = useTempScript()
+
+const TEMP_SCRIPT = '__temp__.js'
+const tempCacheStatus = ref<'saved' | 'saving' | 'error'>('saved')
+let tempSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+async function doTempSave() {
+  const api = window.pywebview?.api
+  if (!api) return
+  tempCacheStatus.value = 'saving'
+  try {
+    await api.script_save(TEMP_SCRIPT, editorContent.value, true)
+    savedContent.value = editorContent.value
+    cachedContent.value = editorContent.value
+    tempCacheStatus.value = 'saved'
+  } catch (e) {
+    console.error('[CodeModule] 临时脚本缓存失败:', e)
+    tempCacheStatus.value = 'error'
+  }
+}
+
+function scheduleTempSave() {
+  if (tempSaveTimer) clearTimeout(tempSaveTimer)
+  tempSaveTimer = setTimeout(() => {
+    doTempSave()
+    tempSaveTimer = null
+  }, 500)
+}
+
+async function loadTempScript() {
+  const api = window.pywebview?.api
+  currentScript.value = null
+  // 模块级缓存跨组件生命周期保持内容，切 tab 后无需重新读取
+  if (cachedContent.value !== null) {
+    editorContent.value = cachedContent.value
+    savedContent.value = cachedContent.value
+    return
+  }
+  if (!api) {
+    editorContent.value = ''
+    savedContent.value = ''
+    return
+  }
+  try {
+    const data = await api.script_read(TEMP_SCRIPT) as { content: string | null }
+    // await 期间用户可能切换到其他已保存脚本，不再覆盖
+    if (currentScript.value !== null) return
+    editorContent.value = data.content ?? ''
+    savedContent.value = data.content ?? ''
+    cachedContent.value = editorContent.value
+  } catch {
+    if (currentScript.value !== null) return
+    editorContent.value = ''
+    savedContent.value = ''
+  }
+}
+
+onMounted(async () => {
+  if (!window.pywebview?.api) {
+    await Promise.race([
+      new Promise<void>(resolve => {
+        const handler = () => { window.removeEventListener('pywebviewready', handler); resolve() }
+        window.addEventListener('pywebviewready', handler)
+      }),
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ])
+  }
+  if (window.pywebview?.api) {
+    await loadScripts()
+    await loadTempScript()
+  }
+})
+
+onBeforeUnmount(() => {
+  if (tempSaveTimer) {
+    clearTimeout(tempSaveTimer)
+    tempSaveTimer = null
+  }
+  if (isTemp.value && editorContent.value !== savedContent.value) {
+    cachedContent.value = editorContent.value
+    const api = window.pywebview?.api
+    if (api) {
+      api.script_save(TEMP_SCRIPT, editorContent.value, true).catch(() => {})
+    }
+  }
 })
 
 async function loadScripts() {
@@ -71,9 +156,7 @@ async function loadScripts() {
 
 function onSelectScript(name: string) {
   if (name === '__temp__') {
-    currentScript.value = null
-    editorContent.value = ''
-    savedContent.value = ''
+    loadTempScript()
     return
   }
   loadScriptContent(name)
@@ -106,6 +189,9 @@ async function onCreateScript() {
 
 function onContentChange(val: string) {
   editorContent.value = val
+  if (isTemp.value) {
+    scheduleTempSave()
+  }
 }
 
 async function onSaveScript() {

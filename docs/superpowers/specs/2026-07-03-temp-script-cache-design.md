@@ -18,8 +18,10 @@
 
 #### CodeModule.vue
 
-- **加载**：选中临时脚本时调用 `api.script_read('__temp__.js')`，将返回内容设为 `editorContent` 和 `savedContent`。读取失败（文件不存在）则用空内容。
-- **自动保存**：监听编辑器内容变化，500ms 防抖后调用 `api.script_save('__temp__.js', editorContent)`，成功后更新 `savedContent`。
+- **加载**：选中临时脚本时调用 `api.script_read('__temp__.js')`，将返回内容设为 `editorContent` 和 `savedContent`。文件不存在时后端返回 `content: null`，前端用 `?? ''` 转为空内容。
+- **自动保存**：监听编辑器内容变化，500ms 防抖后调用 `api.script_save('__temp__.js', editorContent, true)`，成功后更新 `savedContent`。
+- **组件卸载保存**：`onBeforeUnmount` 检查内容是否已同步，未同步时直接 fire-and-forget 保存。
+- **跨 tab 保持**：模块级 `useTempScript` composable 缓存编辑器内容，切 tab 回来不丢失。
 - **状态追踪**：直接复用现有的 `isDirty`（`editorContent !== savedContent`）和 `savedContent` 机制。
 
 #### ScriptEditor.vue
@@ -33,9 +35,20 @@
 
 过滤掉 `__temp__.js`，不在列表中展示。
 
-### 不改后端
+### 后端改动
 
-现有 API 完全满足需求。
+#### script_save 新增 overwrite 参数
+
+`ScriptAPI.script_save()` 和 `_RootAPI.script_save()` 的转发层都增加了 `overwrite: bool = False` 参数：
+
+- `overwrite=True`：直接覆盖同名文件，不走 `_unique_path()` 后缀逻辑
+- `overwrite=False`（默认）：保持原有自动加后缀行为，不破坏普通脚本保存
+
+临时脚本调用时传 `overwrite=True`，确保 `__temp__.js` 始终被覆盖而非生成 `__temp__(1).js`。
+
+#### script_read 处理文件不存在
+
+`_RootAPI.script_read()` 捕获 `FileNotFoundError`，返回 `{name, content: None}`。避免 pywebview 在控制台打印无意义的异常 traceback。
 
 ## 未做的事
 
