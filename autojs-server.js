@@ -165,10 +165,15 @@ function handleExec(outputStream, body, headers) {
 
 function handleScreenshot(outputStream) {
     try {
-        var img = captureScreen();
-        if (!img) {
-            sendJson(outputStream, 500, { status: "error", message: "截图失败：captureScreen 返回 null，请检查截图权限" });
-            return;
+        var img
+        try {
+            img = captureScreen();
+        } catch (e) {
+           if(!images.requestScreenCapture()) {
+               sendJson(outputStream, 500, { status: "error", message: "截图失败：请检查截图权限" });
+               return;
+           }
+           img = captureScreen();
         }
         var bytes = images.toBytes(img, "png");
         img.recycle();
@@ -190,7 +195,17 @@ function handleFindImage(outputStream, body) {
             sendJson(outputStream, 400, { success: false, error: "模板图片解码失败" });
             return;
         }
-        var screen = captureScreen();
+        var screen
+        try {
+            screen = captureScreen();
+        } catch (e) {
+            if (!images.requestScreenCapture()) {
+                template.recycle();
+                sendJson(outputStream, 500, { success: false, error: "截图失败：请检查截图权限" });
+                return;
+            }
+            screen = captureScreen();
+        }
         if (!screen) {
             template.recycle();
             sendJson(outputStream, 500, { success: false, error: "截图失败" });

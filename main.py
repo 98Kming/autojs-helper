@@ -20,10 +20,10 @@ class _RootAPI:
     因此必须显式定义所有转发方法，不能用 __getattr__ 动态代理。
     """
 
-    def __init__(self, db_path=None):
+    def __init__(self, db_path=None, script_dir=None):
         self._device = DeviceAPI(db_path)
         self._image = ImageAPI()
-        self._script = ScriptAPI()
+        self._script = ScriptAPI(script_dir=script_dir)
         self._image_proc = ImageProcessAPI(self._image)
 
         # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接

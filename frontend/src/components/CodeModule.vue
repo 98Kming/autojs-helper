@@ -62,10 +62,13 @@ const { cachedContent } = useTempScript()
 const TEMP_SCRIPT = '__temp__.js'
 const tempCacheStatus = ref<'saved' | 'saving' | 'error'>('saved')
 let tempSaveTimer: ReturnType<typeof setTimeout> | null = null
+let isSaving = false
 
 async function doTempSave() {
   const api = window.pywebview?.api
   if (!api) return
+  if (isSaving) return  // 避免重复调用
+  isSaving = true
   tempCacheStatus.value = 'saving'
   try {
     await api.script_save(TEMP_SCRIPT, editorContent.value, true)
@@ -75,6 +78,8 @@ async function doTempSave() {
   } catch (e) {
     console.error('[CodeModule] 临时脚本缓存失败:', e)
     tempCacheStatus.value = 'error'
+  } finally {
+    isSaving = false
   }
 }
 
@@ -135,7 +140,8 @@ onBeforeUnmount(() => {
     clearTimeout(tempSaveTimer)
     tempSaveTimer = null
   }
-  if (isTemp.value && editorContent.value !== savedContent.value) {
+  // doTempSave 在途时不需要重复保存
+  if (isTemp.value && editorContent.value !== savedContent.value && !isSaving) {
     cachedContent.value = editorContent.value
     const api = window.pywebview?.api
     if (api) {
