@@ -373,17 +373,17 @@ function updateSuggestedFilename() {
   const fn = activeFn.value
   if (fn === 'crop' && selectedImage.value) {
     if (params.crop.width > 0 && params.crop.height > 0) {
-      const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+      const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
       params.crop.filename = `${base}_crop.png`
     }
   } else if (fn === 'grayscale' && selectedImage.value) {
-    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.grayscale.filename = `${base}_gray.png`
   } else if (fn === 'threshold' && selectedImage.value) {
-    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.threshold.filename = `${base}_threshold.png`
   } else if (fn === 'binary' && selectedImage.value) {
-    const base = selectedImage.value.name.replace(/\.[^.]+$/, '')
+    const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.binary.filename = `${base}_binary.png`
   }
 }
@@ -971,7 +971,7 @@ async function executeCrop() {
     if (p.appendCoords && p.filename) {
       const x2 = p.x + p.width
       const y2 = p.y + p.height
-      const base = p.filename.replace(/\.[^.]+$/, '')
+      const base = p.filename.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
       fn = `${base}_${p.x}_${p.y}_${x2}_${y2}.png`
     }
     const result = await api.crop_image(imgId, p.x, p.y, p.width, p.height, fn)

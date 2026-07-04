@@ -38,12 +38,56 @@ def sample_img(image_api):
     return "test_sample.png"
 
 
+class TestSaveResult:
+    """_save_result 文件名扩展名规范化"""
+
+    def test_normal_extension(self, proc, sample_img):
+        """标准 .png 扩展名不受影响"""
+        result = proc.crop_image(sample_img, 0, 0, 10, 10, filename="custom.png")
+        assert result["success"]
+        assert result["filename"] == "custom.png"
+
+    def test_filename_with_dot_no_extension(self, proc, sample_img):
+        """含点号但无标准扩展名（如 登录.战斗）→ 自动追加 .png"""
+        result = proc.crop_image(sample_img, 0, 0, 10, 10, filename="登录.战斗")
+        assert result["success"]
+        assert result["filename"] == "登录.战斗.png"
+
+    def test_filename_with_dot_and_jpg_extension(self, proc, sample_img):
+        """含点号且有标准 .jpg 扩展名不受影响"""
+        result = proc.crop_image(sample_img, 0, 0, 10, 10, filename="登录.战斗.jpg")
+        assert result["success"]
+        assert result["filename"] == "登录.战斗.jpg"
+
+    def test_multiple_dots_normal_extension(self, proc, sample_img):
+        """多个点号 + 标准扩展名（如 my.file.name.png）不受影响"""
+        result = proc.crop_image(sample_img, 0, 0, 10, 10, filename="my.file.name.png")
+        assert result["success"]
+        assert result["filename"] == "my.file.name.png"
+
+    def test_no_dot_no_extension(self, proc, sample_img):
+        """无点号无扩展名 → 自动追加 .png"""
+        result = proc.crop_image(sample_img, 0, 0, 10, 10, filename="登录")
+        assert result["success"]
+        assert result["filename"] == "登录.png"
+
+    def test_same_name_dedup(self, proc, sample_img, image_api):
+        """同名含点号文件的去重号应追加在 .png 前"""
+        r1 = proc.crop_image(sample_img, 0, 0, 10, 10, filename="登录.战斗")
+        assert r1["success"]
+        assert r1["filename"] == "登录.战斗.png"
+        # 第二次同名 → 应有 _1 后缀
+        r2 = proc.crop_image(sample_img, 0, 0, 10, 10, filename="登录.战斗")
+        assert r2["success"]
+        assert r2["filename"] == "登录.战斗_1.png"
+
+
 class TestCrop:
     def test_crop_success(self, proc, sample_img):
         result = proc.crop_image(sample_img, 10, 20, 50, 30)
         assert result["success"]
-        # 文件名格式: {x1}_{y1}_{x2}_{y2}.png
-        assert result["filename"] == "10_20_60_50.png"
+        # 文件名格式: _{x1}_{y1}_{x2}_{y2}.png
+        assert result["filename"] == "_10_20_60_50.png"
 
     def test_crop_and_read_back(self, proc, image_api, sample_img):
         result = proc.crop_image(sample_img, 10, 20, 50, 30)

@@ -72,7 +72,13 @@ class ImageProcessAPI:
             raise FileNotFoundError(f"图片不存在: {img_id}")
         return fpath
 
+    _KNOWN_IMG_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tiff", ".tif"}
+
     def _save_result(self, filename: str, img_array: np.ndarray) -> dict:
+        # 确保文件名有合法的图片扩展名（防止 "登录.战斗" 等非标准后缀）
+        ext = os.path.splitext(filename)[1]
+        if ext.lower() not in self._KNOWN_IMG_EXTS:
+            filename += ".png"
         dst = self._image_api._unique_path(filename)
         ok = _imwrite_unicode(dst, img_array)
         return {"success": ok, "filename": os.path.basename(dst), "id": os.path.basename(dst)}
