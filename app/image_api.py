@@ -298,6 +298,8 @@ class ImageAPI:
               或 {"success": False, "reason": "..."}
         """
         # 校验文件名合法性
+        if not old_name or not new_name:
+            return {"success": False, "reason": "文件名不能为空"}
         if ".." in old_name or "/" in old_name or "\\" in old_name:
             return {"success": False, "reason": "非法文件名"}
         if ".." in new_name or "/" in new_name or "\\" in new_name:

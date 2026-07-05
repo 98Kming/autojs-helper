@@ -4,6 +4,7 @@
 不能跳过转发层直接测实现层（ScriptAPI）。转发层是参数透传和异常处理最容易遗漏的地方。
 """
 
+import os
 import tempfile
 
 import pytest
@@ -88,7 +89,6 @@ class TestRootAPIImageRename:
     def test_rename_success(self, root_api, image_dir):
         """正常重命名"""
         # 先创建一张测试图片
-        import os
         src = os.path.join(image_dir, "old.png")
         with open(src, "wb") as f:
             f.write(b"dummy")
@@ -98,6 +98,9 @@ class TestRootAPIImageRename:
         assert result["new_name"] == "new.png"
         assert os.path.isfile(os.path.join(image_dir, "new.png"))
         assert not os.path.isfile(src)
+        # 确认文件内容不变
+        content = open(os.path.join(image_dir, "new.png"), "rb").read()
+        assert content == b"dummy"
 
     def test_rename_file_not_found(self, root_api):
         """文件不存在返回错误"""
@@ -107,7 +110,6 @@ class TestRootAPIImageRename:
 
     def test_rename_extension_mismatch(self, root_api, image_dir):
         """扩展名不匹配返回错误"""
-        import os
         src = os.path.join(image_dir, "test.png")
         with open(src, "wb") as f:
             f.write(b"dummy")
@@ -118,7 +120,6 @@ class TestRootAPIImageRename:
 
     def test_rename_target_exists(self, root_api, image_dir):
         """目标文件名已存在返回错误"""
-        import os
         for name in ["a.png", "b.png"]:
             with open(os.path.join(image_dir, name), "wb") as f:
                 f.write(b"dummy")
@@ -128,10 +129,18 @@ class TestRootAPIImageRename:
 
     def test_rename_illegal_name(self, root_api, image_dir):
         """非法文件名返回错误"""
-        import os
         src = os.path.join(image_dir, "safe.png")
         with open(src, "wb") as f:
             f.write(b"dummy")
         result = root_api.rename_image("safe.png", "../evil.png")
+        assert not result["success"]
+        assert "非法" in result["reason"]
+
+    def test_rename_old_name_path_traversal(self, root_api, image_dir):
+        """old_name 路径穿越返回错误"""
+        src = os.path.join(image_dir, "safe.png")
+        with open(src, "wb") as f:
+            f.write(b"dummy")
+        result = root_api.rename_image("../safe.png", "renamed.png")
         assert not result["success"]
         assert "非法" in result["reason"]
