@@ -32,6 +32,9 @@ declare global {
         get_image_data: (id: string) => Promise<{
           success: boolean; dataUrl?: string; reason?: string
         }>
+        rename_image: (old_name: string, new_name: string) => Promise<{
+          success: boolean; old_name?: string; new_name?: string; reason?: string
+        }>
 
         // 脚本管理
         script_list: () => Promise<{ name: string; mtime: number }[]>
