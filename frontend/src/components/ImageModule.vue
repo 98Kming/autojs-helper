@@ -281,6 +281,28 @@
         </div>
       </div>
     </div>
+    <!-- 右键菜单 -->
+    <teleport to="body">
+      <div v-if="contextMenu.visible" class="context-menu"
+        :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+        @click.stop @contextmenu.prevent>
+        <div class="context-menu-item" @click="ctxDownload">
+          <el-icon><Download /></el-icon>
+          <span>下载</span>
+        </div>
+        <div class="context-menu-item" @click="ctxRename">
+          <el-icon><Edit /></el-icon>
+          <span>重命名</span>
+        </div>
+        <div class="context-menu-divider" />
+        <div class="context-menu-item danger" @click="ctxDelete">
+          <el-icon><Delete /></el-icon>
+          <span>删除</span>
+        </div>
+      </div>
+    </teleport>
+    <!-- 遮罩层：点击关闭菜单 -->
+    <div v-if="contextMenu.visible" class="context-menu-mask" @click="closeContextMenu" />
   </div>
 </template>
 
@@ -288,6 +310,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
+import { Download, Edit, Delete } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
 
 interface ImageItem {
@@ -1502,5 +1525,48 @@ onBeforeUnmount(() => {
 }
 .drag-hint {
   font-size: 14px; color: var(--el-color-primary); font-weight: 600;
+}
+
+/* 右键菜单 */
+.context-menu-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: transparent;
+}
+.context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 140px;
+  padding: 4px 0;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
+  box-shadow: var(--el-box-shadow-light);
+}
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  font-size: var(--el-font-size-base);
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+  transition: background-color 0.15s;
+  user-select: none;
+}
+.context-menu-item:hover {
+  background-color: var(--el-fill-color-light);
+}
+.context-menu-item.danger {
+  color: var(--el-color-danger);
+}
+.context-menu-item.danger:hover {
+  background-color: var(--el-color-danger-light-9);
+}
+.context-menu-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--el-border-color-light);
 }
 </style>
