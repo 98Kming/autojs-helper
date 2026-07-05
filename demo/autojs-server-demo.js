@@ -14,9 +14,12 @@ importClass(java.net.Socket);
 importClass(java.net.InetSocketAddress);
 importClass(java.io.InputStreamReader);
 importClass(java.io.BufferedReader);
+importClass(java.util.concurrent.Executors);
+importClass(java.lang.Runnable);
 
 const PORT = 9319;
 const TAG = "[AutoJS-Demo]";
+const threadPool = Executors.newCachedThreadPool();
 
 // ---- 工具 ----
 
@@ -111,6 +114,7 @@ events.on("exit", function () {
     log(TAG + " 退出信号已收到");
     running = false;
     try { device.cancelKeepingAwake(); } catch (e) {}
+    try { threadPool.shutdownNow(); } catch (e) {}
 });
 
 try {
@@ -123,9 +127,9 @@ try {
     while (running) {
         try {
             let client = server.accept();
-            threads.start(function () {
+            threadPool.execute(new Runnable(function () {
                 handleConnection(client);
-            });
+            }));
         } catch (e) {
             if (String(e).indexOf("SocketTimeout") < 0) {
                 log(TAG + " accept 异常: " + e);
