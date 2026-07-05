@@ -21,9 +21,13 @@ importClass(java.io.OutputStream);
 importClass(java.io.BufferedReader);
 importClass(java.io.InputStreamReader);
 importClass(java.lang.System);
+importClass(java.util.concurrent.Executors);
+importClass(java.lang.Runnable);
 
 var PORT = 9319;
 var TAG = "[autojs-helper]";
+
+var threadPool = Executors.newCachedThreadPool();
 
 // ---- HTTP 工具 -----------------------------------------------------------
 
@@ -315,6 +319,7 @@ events.on("exit", function () {
     log(TAG + " 退出信号已收到，通知主循环停止");
     running = false;
     device.cancelKeepingAwake();
+    try { threadPool.shutdownNow(); } catch (e) {}
 });
 
 try {
@@ -329,10 +334,10 @@ try {
 
     while (running) {
         try {
-            var client = server.accept();
-            threads.start(function () {
+            let client = server.accept();
+            threadPool.execute(new Runnable(function () {
                 handleConnection(client);
-            });
+            }));
         } catch (e) {
             // 预期内：setSoTimeout 每 1 秒超时一次，用于检查 running 状态
             // 非超时异常记录日志，避免静默吞掉意外错误
