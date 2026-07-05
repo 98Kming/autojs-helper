@@ -5,7 +5,8 @@
       <div class="list-items-wrapper"
         @dragover.prevent="onDragOver"
         @dragleave.prevent="onDragLeave"
-        @drop.prevent="onDrop">
+        @drop.prevent="onDrop"
+        @scroll="onTableScroll">
         <div v-if="isDragOver" class="drag-overlay">
           <div class="drag-hint">释放以上传图片</div>
         </div>
@@ -16,7 +17,7 @@
           highlight-current-row
           @selection-change="onSelectionChange"
           @current-change="onRowChange"
-
+          @row-contextmenu="showContextMenu"
           empty-text="暂无图片">
           <el-table-column type="selection" width="36" class-name="selection-col" />
           <el-table-column>
@@ -1294,6 +1295,154 @@ onBeforeUnmount(() => {
   resizeObs = null
   document.removeEventListener('paste', onPaste)
 })
+
+// ---- 右键菜单 ----
+interface ContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  row: ImageItem | null
+}
+
+const contextMenu = reactive<ContextMenuState>({
+  visible: false,
+  x: 0,
+  y: 0,
+  row: null,
+})
+
+function showContextMenu(row: ImageItem, column: any, event: MouseEvent) {
+  event.preventDefault()
+  const menuWidth = 160
+  const menuHeight = 120
+  let x = event.clientX
+  let y = event.clientY
+  if (x + menuWidth > window.innerWidth) x = window.innerWidth - menuWidth - 8
+  if (y + menuHeight > window.innerHeight) y = window.innerHeight - menuHeight - 8
+
+  contextMenu.x = x
+  contextMenu.y = y
+  contextMenu.row = row
+  contextMenu.visible = true
+}
+
+function closeContextMenu() {
+  contextMenu.visible = false
+  contextMenu.row = null
+}
+
+async function ctxDownload() {
+  const row = contextMenu.row
+  if (!row) return
+  closeContextMenu()
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const result = await api.download_images([row.id])
+      if (result.cancelled) return
+      if (result.success) {
+        ElMessage.success(`已下载 ${row.name}`)
+      }
+    } catch (e) {
+      ElMessage.error('下载失败: ' + String(e))
+    }
+  }
+}
+
+async function ctxRename() {
+  const row = contextMenu.row
+  if (!row) return
+  closeContextMenu()
+
+  const ext = row.name.replace(/.*\./, '')
+
+  try {
+    const { value: newName } = await ElMessageBox.prompt(
+      '输入新的文件名：',
+      '重命名',
+      {
+        inputValue: row.name,
+        inputPlaceholder: '请输入文件名',
+        inputPattern: /\.(png|jpg|jpeg|bmp|gif|webp)$/i,
+        inputErrorMessage: '扩展名不可修改',
+        confirmButtonText: '确认',
+        cancelButtonText: '取消',
+        beforeClose: (action: string, instance: any, done: Function) => {
+          if (action === 'confirm') {
+            const val = instance.inputValue
+            if (!val) return
+            const newExt = val.replace(/.*\./, '')
+            if (newExt !== ext) {
+              ElMessage.warning('扩展名不可修改')
+              return
+            }
+          }
+          done()
+        },
+      }
+    )
+    if (newName && newName !== row.name) {
+      const api = window.pywebview?.api
+      if (api) {
+        const result = await api.rename_image(row.id, newName)
+        if (result.success) {
+          ElMessage.success('重命名成功')
+          await refreshImageList()
+        } else {
+          ElMessage.error(result.reason || '重命名失败')
+        }
+      }
+    }
+  } catch {
+    // 用户取消
+  }
+}
+
+async function ctxDelete() {
+  const row = contextMenu.row
+  if (!row) return
+  closeContextMenu()
+
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${row.name}」？此操作不可恢复。`,
+      '确认删除',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch {
+    return
+  }
+
+  const api = window.pywebview?.api
+  if (api) {
+    try {
+      const result = await api.delete_images([row.id])
+      const deletedSet = new Set(result.deleted)
+      for (let i = images.length - 1; i >= 0; i--) {
+        if (deletedSet.has(images[i].id)) {
+          images.splice(i, 1)
+        }
+      }
+      if (result.failed.length > 0) {
+        ElMessage.warning(`删除失败: ${result.failed[0].reason}`)
+      } else {
+        ElMessage.success(`已删除 ${row.name}`)
+      }
+    } catch (e) {
+      ElMessage.error('删除失败: ' + String(e))
+    }
+  }
+
+  // 如果删除的是当前预览的图片，清除选中
+  if (selectedImage.value && row.id === selectedImage.value.id) {
+    selectedImage.value = null
+  }
+}
+
+// 滚动时关闭右键菜单
+function onTableScroll() {
+  if (contextMenu.visible) closeContextMenu()
+}
 </script>
 
 <style scoped>
