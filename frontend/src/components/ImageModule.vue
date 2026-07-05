@@ -1355,32 +1355,20 @@ async function ctxRename() {
   closeContextMenu()
 
   const ext = row.name.replace(/.*\./, '')
+  const stem = row.name.replace(/\.\w+$/, '')
 
   try {
-    const { value: newName } = await ElMessageBox.prompt(
+    const { value: newStem } = await ElMessageBox.prompt(
       '输入新的文件名：',
       '重命名',
       {
-        inputValue: row.name,
-        inputPlaceholder: '请输入文件名',
-        inputPattern: /\.(png|jpg|jpeg|bmp|gif|webp)$/i,
-        inputErrorMessage: '扩展名不可修改',
+        inputValue: stem,
+        inputPlaceholder: `文件名（无需输入 .${ext}）`,
         confirmButtonText: '确认',
         cancelButtonText: '取消',
-        beforeClose: (action: string, instance: any, done: Function) => {
-          if (action === 'confirm') {
-            const val = instance.inputValue
-            if (!val) return
-            const newExt = val.replace(/.*\./, '')
-            if (newExt !== ext) {
-              ElMessage.warning('扩展名不可修改')
-              return
-            }
-          }
-          done()
-        },
       }
     )
+    const newName = newStem + '.' + ext
     if (newName && newName !== row.name) {
       const api = window.pywebview?.api
       if (api) {
