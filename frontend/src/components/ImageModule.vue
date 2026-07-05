@@ -5,7 +5,8 @@
       <div class="list-items-wrapper"
         @dragover.prevent="onDragOver"
         @dragleave.prevent="onDragLeave"
-        @drop.prevent="onDrop">
+        @drop.prevent="onDrop"
+        @wheel="onTableScroll">
         <div v-if="isDragOver" class="drag-overlay">
           <div class="drag-hint">释放以上传图片</div>
         </div>
