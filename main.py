@@ -20,9 +20,9 @@ class _RootAPI:
     因此必须显式定义所有转发方法，不能用 __getattr__ 动态代理。
     """
 
-    def __init__(self, db_path=None, script_dir=None):
+    def __init__(self, db_path=None, script_dir=None, image_dir=None):
         self._device = DeviceAPI(db_path)
-        self._image = ImageAPI()
+        self._image = ImageAPI(image_dir=image_dir)
         self._script = ScriptAPI(script_dir=script_dir)
         self._image_proc = ImageProcessAPI(self._image)
 
@@ -91,6 +91,9 @@ class _RootAPI:
 
     def download_images(self, ids: list[str]) -> dict:
         return self._image.download_images(ids)
+
+    def rename_image(self, old_name: str, new_name: str) -> dict:
+        return self._image.rename_image(old_name, new_name)
 
     def import_images(self) -> dict:
         return self._image.import_images()

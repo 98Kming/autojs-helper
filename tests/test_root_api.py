@@ -14,8 +14,15 @@ from main import _RootAPI
 @pytest.fixture
 def root_api():
     with tempfile.TemporaryDirectory() as d:
-        api = _RootAPI(script_dir=d)
-        yield api
+        with tempfile.TemporaryDirectory() as img_d:
+            api = _RootAPI(script_dir=d, image_dir=img_d)
+            yield api
+
+
+@pytest.fixture
+def image_dir(root_api):
+    """从 _RootAPI 中获取 image_dir"""
+    return root_api._image._image_dir
 
 
 class TestRootAPIScriptOverwrite:
@@ -73,3 +80,58 @@ class TestRootAPIScriptReadNotFound:
         result = root_api.script_read("missing")
         assert result["name"] == "missing"
         assert result["content"] is None
+
+
+class TestRootAPIImageRename:
+    """rename_image 转发层 + 功能测试"""
+
+    def test_rename_success(self, root_api, image_dir):
+        """正常重命名"""
+        # 先创建一张测试图片
+        import os
+        src = os.path.join(image_dir, "old.png")
+        with open(src, "wb") as f:
+            f.write(b"dummy")
+        result = root_api.rename_image("old.png", "new.png")
+        assert result["success"]
+        assert result["old_name"] == "old.png"
+        assert result["new_name"] == "new.png"
+        assert os.path.isfile(os.path.join(image_dir, "new.png"))
+        assert not os.path.isfile(src)
+
+    def test_rename_file_not_found(self, root_api):
+        """文件不存在返回错误"""
+        result = root_api.rename_image("nonexistent.png", "new.png")
+        assert not result["success"]
+        assert "不存在" in result["reason"]
+
+    def test_rename_extension_mismatch(self, root_api, image_dir):
+        """扩展名不匹配返回错误"""
+        import os
+        src = os.path.join(image_dir, "test.png")
+        with open(src, "wb") as f:
+            f.write(b"dummy")
+        result = root_api.rename_image("test.png", "test.jpg")
+        assert not result["success"]
+        assert "扩展名" in result["reason"]
+        assert os.path.isfile(src)  # 原文件不变
+
+    def test_rename_target_exists(self, root_api, image_dir):
+        """目标文件名已存在返回错误"""
+        import os
+        for name in ["a.png", "b.png"]:
+            with open(os.path.join(image_dir, name), "wb") as f:
+                f.write(b"dummy")
+        result = root_api.rename_image("a.png", "b.png")
+        assert not result["success"]
+        assert "已存在" in result["reason"]
+
+    def test_rename_illegal_name(self, root_api, image_dir):
+        """非法文件名返回错误"""
+        import os
+        src = os.path.join(image_dir, "safe.png")
+        with open(src, "wb") as f:
+            f.write(b"dummy")
+        result = root_api.rename_image("safe.png", "../evil.png")
+        assert not result["success"]
+        assert "非法" in result["reason"]

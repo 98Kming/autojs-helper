@@ -290,3 +290,36 @@ class ImageAPI:
                 pass
 
         return {"success": copied > 0, "cancelled": False, "count": copied}
+
+    def rename_image(self, old_name: str, new_name: str) -> dict:
+        """重命名图片文件
+
+        返回: {"success": True, "old_name": ..., "new_name": ...}
+              或 {"success": False, "reason": "..."}
+        """
+        # 校验文件名合法性
+        if ".." in old_name or "/" in old_name or "\\" in old_name:
+            return {"success": False, "reason": "非法文件名"}
+        if ".." in new_name or "/" in new_name or "\\" in new_name:
+            return {"success": False, "reason": "非法文件名"}
+
+        old_path = os.path.join(self._image_dir, old_name)
+        new_path = os.path.join(self._image_dir, new_name)
+
+        if not os.path.isfile(old_path):
+            return {"success": False, "reason": "文件不存在"}
+
+        # 校验扩展名一致
+        old_ext = os.path.splitext(old_name)[1].lower()
+        new_ext = os.path.splitext(new_name)[1].lower()
+        if old_ext != new_ext:
+            return {"success": False, "reason": f"扩展名不匹配：不能将 {old_ext} 改为 {new_ext}"}
+
+        if os.path.exists(new_path):
+            return {"success": False, "reason": "目标文件名已存在"}
+
+        try:
+            os.rename(old_path, new_path)
+            return {"success": True, "old_name": old_name, "new_name": new_name}
+        except OSError as e:
+            return {"success": False, "reason": str(e)}
