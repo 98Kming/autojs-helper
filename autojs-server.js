@@ -27,7 +27,7 @@ importClass(java.lang.Runnable);
 var PORT = 9319;
 var TAG = "[autojs-helper]";
 
-var THREAD_POOL = Executors.newCachedThreadPool();
+var threadPool = Executors.newCachedThreadPool();
 
 // ---- HTTP 工具 -----------------------------------------------------------
 
@@ -304,7 +304,7 @@ events.on("exit", function () {
     log(TAG + " 退出信号已收到，通知主循环停止");
     running = false;
     device.cancelKeepingAwake();
-    try { THREAD_POOL.shutdownNow(); } catch (e) {}
+    try { threadPool.shutdownNow(); } catch (e) {}
 });
 
 try {
@@ -319,8 +319,8 @@ try {
 
     while (running) {
         try {
-            var client = server.accept();
-            THREAD_POOL.execute(new Runnable(function () {
+            let client = server.accept();
+            threadPool.execute(new Runnable(function () {
                 handleConnection(client);
             }));
         } catch (e) {
