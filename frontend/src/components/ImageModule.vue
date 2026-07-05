@@ -6,7 +6,7 @@
         @dragover.prevent="onDragOver"
         @dragleave.prevent="onDragLeave"
         @drop.prevent="onDrop"
-        @scroll="onTableScroll">
+        @wheel="onTableScroll">
         <div v-if="isDragOver" class="drag-overlay">
           <div class="drag-hint">释放以上传图片</div>
         </div>
