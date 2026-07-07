@@ -230,17 +230,25 @@
               <div class="param-group">
                 <el-collapse accordion v-model="recognizeRegionOpen">
                   <el-collapse-item title="限定搜索区域" name="region">
+                    <div class="param-row" style="margin-bottom: 6px;">
+                      <el-checkbox v-model="params.recognize.regionMode"
+                        true-value="xyxy" false-value="xywh" size="small"
+                        @change="onRegionModeChange">
+                        使用右下坐标
+                      </el-checkbox>
+                    </div>
                     <div class="param-row">
                       <div class="param-group half">
-                        <label class="param-label">X</label>
+                        <label class="param-label">{{ params.recognize.regionMode === 'xyxy' ? 'X₁' : 'X' }}</label>
                         <el-input-number v-model="params.recognize.region_x" size="small" :min="0" controls-position="right" />
                       </div>
                       <div class="param-group half">
-                        <label class="param-label">Y</label>
+                        <label class="param-label">{{ params.recognize.regionMode === 'xyxy' ? 'Y₁' : 'Y' }}</label>
                         <el-input-number v-model="params.recognize.region_y" size="small" :min="0" controls-position="right" />
                       </div>
                     </div>
-                    <div class="param-row">
+                    <!-- xywh 模式：宽度 + 高度 -->
+                    <div v-if="params.recognize.regionMode === 'xywh'" class="param-row">
                       <div class="param-group half">
                         <label class="param-label">宽度</label>
                         <el-input-number v-model="params.recognize.region_w" size="small" :min="1" controls-position="right" />
@@ -248,6 +256,17 @@
                       <div class="param-group half">
                         <label class="param-label">高度</label>
                         <el-input-number v-model="params.recognize.region_h" size="small" :min="1" controls-position="right" />
+                      </div>
+                    </div>
+                    <!-- xyxy 模式：X₂ + Y₂ -->
+                    <div v-if="params.recognize.regionMode === 'xyxy'" class="param-row">
+                      <div class="param-group half">
+                        <label class="param-label">X₂</label>
+                        <el-input-number v-model="params.recognize.region_x2" size="small" :min="0" controls-position="right" />
+                      </div>
+                      <div class="param-group half">
+                        <label class="param-label">Y₂</label>
+                        <el-input-number v-model="params.recognize.region_y2" size="small" :min="0" controls-position="right" />
                       </div>
                     </div>
                   </el-collapse-item>
@@ -363,6 +382,8 @@ const params = reactive({
   recognize: {
     threshold: 0.9,
     regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
+    region_x2: 100, region_y2: 100,
+    regionMode: 'xywh',
     filename: ''
   },
 })
@@ -446,6 +467,20 @@ const filenameCustomized = ref(false)
 
 // 识图搜索区域折叠状态（空 = 折叠）
 const recognizeRegionOpen = ref('')
+
+function onRegionModeChange(val: string) {
+  // 切换到 xyxy 时，用当前 x,y,w,h 初始化 x₂,y₂
+  if (val === 'xyxy') {
+    params.recognize.region_x2 = params.recognize.region_x + params.recognize.region_w
+    params.recognize.region_y2 = params.recognize.region_y + params.recognize.region_h
+  } else {
+    // xyxy → xywh 时，从 x₂,y₂ 反推 w/h
+    const w = params.recognize.region_x2 - params.recognize.region_x
+    const h = params.recognize.region_y2 - params.recognize.region_y
+    if (w > 0) params.recognize.region_w = w
+    if (h > 0) params.recognize.region_h = h
+  }
+}
 
 // 识图结果
 interface DeviceMatchResult {
@@ -1074,9 +1109,20 @@ async function executeFindImage() {
   if (!api) { ElMessage.info('识图功能需要 pywebview 环境'); return }
 
   const p = params.recognize
-  const region = recognizeRegionOpen.value === 'region'
-    ? { x: p.region_x, y: p.region_y, w: p.region_w, h: p.region_h }
-    : null
+  let region = null
+  if (recognizeRegionOpen.value === 'region') {
+    if (p.regionMode === 'xyxy') {
+      const w = p.region_x2 - p.region_x
+      const h = p.region_y2 - p.region_y
+      if (w <= 0 || h <= 0) {
+        ElMessage.warning('右下坐标必须大于左上坐标')
+        return
+      }
+      region = { x: p.region_x, y: p.region_y, w, h }
+    } else {
+      region = { x: p.region_x, y: p.region_y, w: p.region_w, h: p.region_h }
+    }
+  }
 
   try {
     const results = await Promise.all(ids.map(device_id =>
