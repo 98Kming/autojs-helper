@@ -66,4 +66,29 @@ describe('ImageModule - 表格自适应高度', () => {
     expect(wrapper.find('.batch-bar').exists()).toBe(true)
     expect(wrapper.text()).toContain('已选 1 张')
   })
+
+  it('取色功能按钮存在', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const buttons = wrapper.findAll('.fn-btn')
+    const colorPickerBtn = buttons.find(b => b.text().includes('取色'))
+    expect(colorPickerBtn).toBeDefined()
+  })
+
+  it('取色模式提示文案', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    // 点击取色按钮
+    const buttons = wrapper.findAll('.fn-btn')
+    const colorPickerBtn = buttons.find(b => b.text().includes('取色'))!
+    await colorPickerBtn.trigger('click')
+    await nextTick()
+
+    // 进入取色模式，显示取色提示（组件挂载后已自动选中第一张图片，显示点击提示）
+    expect(wrapper.text()).toContain('点击图片完成取色')
+  })
 })

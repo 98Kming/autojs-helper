@@ -290,8 +290,32 @@
                 </div>
               </div>
             </template>
+            <!-- 取色 -->
+            <template v-if="activeFn === 'color-picker'">
+              <div v-if="!selectedImage" class="param-group">
+                <label class="param-label">请先选择一张图片</label>
+              </div>
+              <div v-else class="color-picker-panel">
+                <div class="color-picker-toolbar" style="display: flex; gap: 6px;">
+                  <el-button size="small" @click="clearSamples">清空全部</el-button>
+                  <el-button size="small" @click="copyAllSamples">复制全部</el-button>
+                </div>
+                <div class="color-picker-list" ref="sampleListRef"
+                  style="margin-top: 8px; max-height: 300px; overflow-y: auto; user-select: text; font-size: 11px; font-family: Consolas, monospace;">
+                  <div v-for="s in samples" :key="s.id" class="sample-item"
+                    style="display: flex; align-items: center; gap: 6px; padding: 2px 0;">
+                    <span class="sample-swatch"
+                      :style="{ display: 'inline-block', width: '12px', height: '12px', background: s.hex, border: '1px solid rgba(0,0,0,0.15)', borderRadius: '2px', userSelect: 'none' }"></span>
+                    <span>#{{ s.id }}&nbsp;&nbsp;({{ s.x }}, {{ s.y }})&nbsp;&nbsp;{{ s.hex }}&nbsp;&nbsp;{{ s.intValue }}</span>
+                  </div>
+                  <div v-if="samples.length === 0" class="sample-empty">
+                    <label class="param-label" style="margin-top: 16px;">点击图片完成取色</label>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
-          <div class="exec-area">
+          <div v-if="activeFn !== 'color-picker'" class="exec-area">
             <div v-if="activeFn !== 'screenshot'" class="param-group">
               <label class="param-label">文件名</label>
               <el-input v-model="currentFilename" size="small" :placeholder="currentFilenamePlaceholder" />
@@ -372,6 +396,7 @@ const functions = [
   { key: 'threshold', label: '阈值化', icon: '⬛' },
   { key: 'binary', label: '二值化', icon: '▣' },
   { key: 'recognize', label: '识图', icon: '👁️' },
+  { key: 'color-picker', label: '取色', icon: '🎨' },
 ]
 
 const params = reactive({
@@ -386,6 +411,7 @@ const params = reactive({
     regionMode: 'xywh',
     filename: ''
   },
+  colorPicker: { filename: '' },
 })
 
 // 当前功能对应的文件名（exec-area 双向绑定）
@@ -430,6 +456,8 @@ function updateSuggestedFilename() {
   } else if (fn === 'binary' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.binary.filename = `${base}_binary.png`
+  } else if (fn === 'color-picker' && selectedImage.value) {
+    // 取色不需要生成文件名
   }
 }
 
@@ -489,6 +517,41 @@ interface DeviceMatchResult {
   error?: string | null
 }
 const recognizeResults = ref<DeviceMatchResult[]>([])
+
+interface ColorSample {
+  id: number
+  x: number
+  y: number
+  hex: string
+  intValue: number
+  rgb: [number, number, number]
+}
+const samples = reactive<ColorSample[]>([])
+let sampleIdCounter = 1
+const sampleListRef = ref<HTMLElement | null>(null)
+function createSample() {
+  if (!mouseOnImage.value || !sourceCanvas) return
+  const { x, y } = cursorPixel.value
+  if (x < 0 || y < 0 || x >= sourceCanvas.width || y >= sourceCanvas.height) return
+  const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+  const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+  const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase()
+  const intValue = (r << 16) | (g << 8) | b
+  samples.push({ id: sampleIdCounter++, x, y, hex, intValue, rgb: [r, g, b] })
+}
+function clearSamples() {
+  samples.length = 0
+}
+async function copyAllSamples() {
+  const text = samples.map(s => `#${s.id}  (${s.x}, ${s.y})  ${s.hex}  ${s.intValue}`).join('\n')
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制全部取色记录')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
 
 let sourceCanvas: HTMLCanvasElement | null = null
 
@@ -627,6 +690,8 @@ function onWheel(e: WheelEvent) {
 
 function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
+  // 取色模式不启动拖拽
+  if (activeFn.value === 'color-picker') return
   isDragging.value = true
   dragStartPos.value = { x: e.clientX, y: e.clientY }
   dragStartPan.value = { ...panOffset.value }
@@ -651,6 +716,10 @@ function onMouseMove(e: MouseEvent) {
 
 function onMouseUp() {
   isDragging.value = false
+  // 取色模式：鼠标抬起时采样
+  if (activeFn.value === 'color-picker' && mouseOnImage.value) {
+    createSample()
+  }
 }
 
 function zoomIn() {
@@ -788,6 +857,8 @@ watch(activeFn, (fn) => {
   }
   if (fn === 'crop') {
     nextTick(() => drawCropOverlay())
+  } else if (fn === 'color-picker') {
+    // 取色不需要执行操作
   }
 })
 
@@ -1011,6 +1082,7 @@ async function executeByFunction() {
     case 'threshold': return executeThreshold()
     case 'binary': return executeBinary()
     case 'recognize': return executeFindImage()
+    case 'color-picker': return // 取色不需要执行
   }
 }
 
