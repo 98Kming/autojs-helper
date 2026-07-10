@@ -306,7 +306,7 @@
                     style="display: flex; align-items: center; gap: 6px; padding: 2px 0;">
                     <span class="sample-swatch"
                       :style="{ display: 'inline-block', width: '12px', height: '12px', background: s.hex, border: '1px solid rgba(0,0,0,0.15)', borderRadius: '2px', userSelect: 'none' }"></span>
-                    <span>#{{ s.id }}&nbsp;&nbsp;({{ s.x }}, {{ s.y }})&nbsp;&nbsp;{{ s.hex }}&nbsp;&nbsp;{{ s.intValue }}</span>
+                    <span>({{ s.x }}, {{ s.y }})&nbsp;&nbsp;{{ s.hex }}&nbsp;&nbsp;{{ s.intValue }}</span>
                   </div>
                   <div v-if="samples.length === 0" class="sample-empty">
                     <label class="param-label" style="margin-top: 16px;">点击图片完成取色</label>
@@ -543,7 +543,7 @@ function clearSamples() {
   samples.length = 0
 }
 async function copyAllSamples() {
-  const text = samples.map(s => `#${s.id}  (${s.x}, ${s.y})  ${s.hex}  ${s.intValue}`).join('\n')
+  const text = samples.map(s => `(${s.x}, ${s.y})  ${s.hex}  ${s.intValue}`).join('\n')
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
