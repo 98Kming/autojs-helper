@@ -179,9 +179,9 @@ function handleScreenshot(outputStream) {
            }
            img = captureScreen();
         }
-        var bytes = images.toBytes(img, "png");
+        var bytes = images.toBytes(img, "jpg", 85);
         img.recycle();
-        sendBinaryResponse(outputStream, 200, "OK", "image/png", bytes);
+        sendBinaryResponse(outputStream, 200, "OK", "image/jpeg", bytes);
     } catch (e) {
         sendJson(outputStream, 500, { status: "error", message: e.message || String(e) });
     }
@@ -276,6 +276,8 @@ function handleConnection(socket) {
     var outputStream = null;
     try {
         socket.setSoTimeout(10000); // 客户端读超时 10 秒，防止慢连接挂起线程
+        socket.setTcpNoDelay(true); // 禁用 Nagle，避免大块写入时等待 ACK
+        socket.setSendBufferSize(1024 * 1024); // 1MB 发送缓冲区
         inputStream = socket.getInputStream();
         outputStream = socket.getOutputStream();
 

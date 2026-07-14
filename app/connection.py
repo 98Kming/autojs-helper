@@ -6,6 +6,7 @@
 
 import json
 import random
+import socket
 import threading
 import time
 import urllib.request
@@ -172,30 +173,35 @@ class DeviceConnection:
             raise ConnectionError(f"exec 失败: {e}") from e
 
     def screenshot(self, timeout: float = 30.0) -> bytes:
-        """GET /screenshot 获取设备截图，返回原始 PNG 字节
-
-        Args:
-            timeout: 超时秒数（截图可能耗时较长）
-
-        Returns:
-            bytes: PNG 图片数据
-
-        Raises:
-            ConnectionError
-        """
-        url = f"{self.base_url}/screenshot"
+        """GET /screenshot 获取设备截图，返回原始图片字节"""
         try:
-            req = urllib.request.Request(url, method="GET")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
-        except urllib.error.HTTPError as e:
-            detail = ""
-            try:
-                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("message", "")
-            except Exception:
-                pass
-            msg = detail or f"HTTP {e.code}"
-            raise ConnectionError(f"screenshot 失败: {msg}") from e
+            sock = socket.create_connection((self.ip, self.port), timeout=timeout)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024 * 1024)
+            sock.settimeout(timeout)
+
+            request = (
+                f"GET /screenshot HTTP/1.1\r\n"
+                f"Host: {self.ip}:{self.port}\r\n"
+                f"Connection: close\r\n"
+                f"\r\n"
+            )
+            sock.sendall(request.encode("ascii"))
+
+            chunks = []
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            sock.close()
+
+            data = b"".join(chunks)
+            header_end = data.find(b"\r\n\r\n")
+            if header_end == -1:
+                raise ConnectionError("screenshot 失败: 无效的 HTTP 响应")
+            return data[header_end + 4:]
+        except socket.timeout:
+            raise ConnectionError(f"screenshot 超时 ({timeout}s)")
         except Exception as e:
             raise ConnectionError(f"screenshot 失败: {e}") from e
 

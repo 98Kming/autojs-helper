@@ -161,7 +161,7 @@ class _RootAPI:
             if r["success"] and r["data"]:
                 ts = datetime.now().strftime("%Y%m%d_%H%M%S")
                 device_tag = r["device_id"][:8]
-                filename = f"{device_tag}_{ts}.png"
+                filename = f"{device_tag}_{ts}.jpg"
                 b64_data = base64.b64encode(r["data"]).decode("ascii")
                 save_result = self._image.save_image(filename, b64_data)
                 r["filename"] = save_result.get("id", filename)
