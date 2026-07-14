@@ -11,7 +11,7 @@
           <div class="drag-hint">释放以上传图片</div>
         </div>
         <el-table ref="tableRef"
-          :data="images"
+          :data="displayImages"
           size="small"
           style="width: 100%"
           highlight-current-row
@@ -25,6 +25,9 @@
               <div class="table-header-wrap">
                 <span>图片列表</span>
                 <span class="count">{{ images.length }} 张</span>
+                <el-button size="small" class="sort-btn" @click.stop="sortMode = sortMode === 'time' ? 'name' : 'time'">
+                  {{ sortMode === 'time' ? '时间 ↓' : '名称 ↑' }}
+                </el-button>
                 <el-button size="small" class="upload-btn" @click.stop="uploadImages">上传</el-button>
               </div>
             </template>
@@ -367,6 +370,15 @@ interface ImageItem {
 }
 
 const panelCollapsed = ref(false)
+const sortMode = ref<'time' | 'name'>('time')
+
+const displayImages = computed(() => {
+  const sorted = [...images]
+  if (sortMode.value === 'name') {
+    sorted.sort((a, b) => a.name.localeCompare(b.name))
+  }
+  return sorted
+})
 // ---- 批量操作状态 ----
 const selectedIds = reactive(new Set<string>())
 const tableRef = ref()
@@ -1600,6 +1612,7 @@ function onTableScroll() {
 .table-header-wrap {
   display: flex; align-items: center; gap: 8px; width: 100%;
 }
+.table-header-wrap .sort-btn { font-size: 11px; padding: 2px 6px; }
 .table-header-wrap .upload-btn {
   margin-left: auto;
 }
