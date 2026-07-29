@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "autojs-helper": {
+      "command": "uv",
+      "args": ["run", "python", "autojs_mcp.py"],
+      "cwd": "."
+    }
+  }
+}
