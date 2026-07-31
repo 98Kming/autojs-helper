@@ -29,7 +29,7 @@ dependencies = [
 - [ ] **步骤 2：安装依赖验证**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv add opencv-python
 uv run python -c "import cv2; print(cv2.__version__)"
 ```
@@ -192,7 +192,7 @@ class TestAdaptiveThreshold:
 - [ ] **步骤 2：运行测试验证失败**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv run pytest tests/test_image_process.py -v
 ```
 
@@ -323,7 +323,7 @@ class ImageProcessAPI:
 - [ ] **步骤 4：运行测试验证通过**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv run pytest tests/test_image_process.py -v
 ```
 
@@ -557,7 +557,7 @@ def test_find_image_on_device(self, api, mock_server, image_api):
 - [ ] **步骤 4：运行测试验证通过**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv run pytest tests/test_api.py tests/test_script_api.py -v
 ```
 
@@ -617,7 +617,7 @@ def find_image_on_device(self, device_id: str, img_id: str,
 - [ ] **步骤 2：验证完整性**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv run python -c "
 from main import _RootAPI
 # 验证 5 个新方法存在
@@ -671,7 +671,7 @@ find_image_on_device: (device_id: string, img_id: string, threshold?: number, re
 - [ ] **步骤 2：验证类型编译**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper/frontend
+cd /path/to/autojs-helper/frontend
 npx vue-tsc --noEmit
 ```
 
@@ -828,7 +828,7 @@ async function executeFindImage() {
 - [ ] **步骤 3：验证前端编译**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper/frontend
+cd /path/to/autojs-helper/frontend
 npx vue-tsc --noEmit
 ```
 
@@ -1002,7 +1002,7 @@ watch(activeFn, (fn) => {
 - [ ] **步骤 6：验证前端编译**
 
 ```bash
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper/frontend
+cd /path/to/autojs-helper/frontend
 npx vue-tsc --noEmit
 ```
 
@@ -1021,7 +1021,7 @@ git commit -m "feat: 裁剪模式预览区拖拽选框 + 参数双向同步"
 
 ```bash
 # 1. Python 测试
-cd /c/Users/Administrator/Desktop/kming/project/autojs-helper
+cd /path/to/autojs-helper
 uv run pytest -v
 
 # 2. 前端类型检查
