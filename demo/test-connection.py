@@ -14,9 +14,10 @@ import time
 import urllib.request
 import urllib.error
 
-DEVICE_IP = "192.168.43.231"  # ← 改为你的设备 IP
+DEVICE_IP = "192.168.43.231"  # ← 改为你的设备 IP(IPv6 地址会被自动加方括号)
 DEVICE_PORT = 9319
-BASE_URL = f"http://{DEVICE_IP}:{DEVICE_PORT}"
+DEVICE_HOST = f"[{DEVICE_IP}]" if ":" in DEVICE_IP else DEVICE_IP
+BASE_URL = f"http://{DEVICE_HOST}:{DEVICE_PORT}"
 
 
 def http_get(path, timeout=5):

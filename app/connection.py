@@ -37,6 +37,8 @@ class DeviceConnection:
         on_state_change: Optional[Callable[["DeviceConnection"], None]] = None,
     ):
         self.ip = ip
+        # IPv6 字面地址在 URL 和 Host 头中需用方括号包裹
+        self._url_host = f"[{ip}]" if ":" in ip else ip
         self.port = port
         self.timeout = timeout
         self.heartbeat_interval = heartbeat_interval
@@ -58,7 +60,7 @@ class DeviceConnection:
 
     @property
     def base_url(self) -> str:
-        return f"http://{self.ip}:{self.port}"
+        return f"http://{self._url_host}:{self.port}"
 
     @property
     def reconnect_retry(self) -> int:
@@ -134,9 +136,9 @@ class DeviceConnection:
             data["latency"] = int((time.monotonic() - start) * 1000)
             return data
         except urllib.error.URLError as e:
-            raise ConnectionError(f"连接 {self.ip}:{self.port} 失败: {e.reason}") from e
+            raise ConnectionError(f"连接 {self._url_host}:{self.port} 失败: {e.reason}") from e
         except Exception as e:
-            raise ConnectionError(f"请求 {self.ip}:{self.port} 失败: {e}") from e
+            raise ConnectionError(f"请求 {self._url_host}:{self.port} 失败: {e}") from e
 
     def exec_script(self, script: str, timeout: float = 10.0) -> dict:
         """POST /exec 执行 AutoJS 代码
@@ -181,7 +183,7 @@ class DeviceConnection:
 
             request = (
                 f"GET /screenshot HTTP/1.1\r\n"
-                f"Host: {self.ip}:{self.port}\r\n"
+                f"Host: {self._url_host}:{self.port}\r\n"
                 f"Connection: close\r\n"
                 f"\r\n"
             )
