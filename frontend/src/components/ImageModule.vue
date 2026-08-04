@@ -167,6 +167,14 @@
 
             <!-- OCR 识别 -->
             <template v-if="activeFn === 'ocr'">
+              <div class="param-row">
+                <div class="param-group">
+                  <label class="param-label">底图设备</label>
+                  <el-select v-model="params.ocr.baseDeviceId" size="small" placeholder="选择设备" style="width: 100%;">
+                    <el-option v-for="d in ocrBaseDeviceOptions" :key="d.id" :label="d.name" :value="d.id" />
+                  </el-select>
+                </div>
+              </div>
               <div class="param-row" style="padding: 4px 0;">
                 <el-checkbox v-model="params.ocr.regionEnabled" size="small">
                   限定识别区域
@@ -409,7 +417,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { Download, Edit, Delete } from '@element-plus/icons-vue'
-const { selectedIds: deviceSelectedIds } = useDevices()
+const { selectedIds: deviceSelectedIds, devices } = useDevices()
 
 interface ImageItem {
   id: string
@@ -465,7 +473,7 @@ const functions = [
 
 const params = reactive({
   crop: { x: 0, y: 0, width: 100, height: 100, filename: '', appendCoords: true },
-  ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false },
+  ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false, baseDeviceId: '' },
   grayscale: { filename: '' },
   threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
   binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
@@ -602,6 +610,18 @@ const ocrResultCanvasRef = ref<HTMLCanvasElement | null>(null)
 const ocrHasBounds = computed(() =>
   ocrResults.value.some(dr => dr.texts.some(t => t.bounds !== null))
 )
+
+// OCR 底图设备选项 = 当前勾选的设备
+const ocrBaseDeviceOptions = computed(() =>
+  devices.value.filter(d => deviceSelectedIds.value.has(d.id))
+)
+
+// 勾选设备变化 → 底图设备同步（不在选项内则重置为第一台）
+watch(ocrBaseDeviceOptions, (opts) => {
+  if (!opts.some(d => d.id === params.ocr.baseDeviceId)) {
+    params.ocr.baseDeviceId = opts[0]?.id || ''
+  }
+}, { immediate: true })
 
 interface ColorSample {
   id: number
@@ -913,6 +933,9 @@ watch(magnifierEnabled, (enabled) => {
   }
 })
 
+// OCR 底图替换进行中：选中新底图时跳过清空 OCR 结果（结果与新底图绝对对应）
+let isReplacingOcrBase = false
+
 watch(selectedId, async (id) => {
   const img = images.find(i => i.id === id)
   if (img) {
@@ -920,9 +943,10 @@ watch(selectedId, async (id) => {
   } else {
     selectedImage.value = null
   }
-  // 切换选中图片 → 清空识图/OCR 结果
+  // 切换选中图片 → 清空识图/OCR 结果（底图替换场景保留 OCR 结果）
   recognizeResults.value = []
-  ocrResults.value = []
+  if (!isReplacingOcrBase) ocrResults.value = []
+  isReplacingOcrBase = false
 })
 
 // 裁剪参数变更 → 重绘裁剪框 + 更新文件名
@@ -954,7 +978,10 @@ watch(activeFn, (fn) => {
   }
   if (fn === 'crop' || fn === 'ocr') {
     nextTick(() => drawCropOverlay())
-    if (fn === 'ocr') nextTick(() => drawOcrResultOverlay())
+    if (fn === 'ocr') {
+      nextTick(() => drawOcrResultOverlay())
+      autoCaptureOcrBase()
+    }
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
@@ -1310,6 +1337,26 @@ async function executeFindImage() {
   } catch (e) { ElMessage.error('识图失败: ' + String(e)) }
 }
 
+/** 切换 OCR 功能时自动对底图设备截图，作为圈选底图（失败静默） */
+async function autoCaptureOcrBase() {
+  const api = window.pywebview?.api
+  const devId = params.ocr.baseDeviceId
+  if (!api || !devId) return
+  try {
+    const results: { device_id: string; success: boolean; filename?: string | null }[] =
+      await api.screenshot_multi([devId])
+    const r = results[0]
+    if (r && r.success && r.filename) {
+      await refreshImageList()
+      const img = images.find(i => i.name === r.filename)
+      if (img) {
+        selectedId.value = img.id
+        await selectAndShowImage(img)
+      }
+    }
+  } catch { /* 静默：设备离线等情况不打断用户 */ }
+}
+
 async function executeOcr() {
   const ids = [...deviceSelectedIds.value]
   if (ids.length === 0) { ElMessage.warning('请先在设备面板中勾选设备'); return }
@@ -1335,8 +1382,42 @@ async function executeOcr() {
       texts: (r.success && r.texts) ? r.texts : [],
       error: r.success ? null : (r.error || '未知错误'),
     }))
+
+    // 底图替换：底图设备的识别截图设为当前显示图（结果叠加与之绝对对应）
+    const baseResult = results.find(r => r.device_id === p.baseDeviceId)
+    if (baseResult && baseResult.success && baseResult.image_base64) {
+      await saveOcrBaseImage({
+        image_base64: baseResult.image_base64,
+        image_width: baseResult.image_width,
+        image_height: baseResult.image_height,
+      })
+    }
+
     nextTick(() => drawOcrResultOverlay())
   } catch (e) { ElMessage.error('OCR 失败: ' + String(e)) }
+}
+
+/** 保存 OCR 识别截图到图片库并设为当前显示图 */
+async function saveOcrBaseImage(r: {
+  image_base64: string; image_width: number | null; image_height: number | null
+}) {
+  const api = window.pywebview?.api
+  if (!api) return
+  const dev = devices.value.find(d => d.id === params.ocr.baseDeviceId)
+  const tag = (dev?.name || params.ocr.baseDeviceId).slice(0, 8)
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const filename = `ocr_${tag}_${ts}.jpg`
+  const ok = await saveBase64Image(filename, r.image_base64)
+  if (ok) {
+    await refreshImageList()
+    const img = images.find(i => i.name === filename)
+    if (img) {
+      // 底图替换进行中：选中新图时保留 OCR 结果（结果与新底图绝对对应）
+      isReplacingOcrBase = true
+      selectedId.value = img.id
+      await selectAndShowImage(img)
+    }
+  }
 }
 
 // ---- 裁剪覆盖层 ----
