@@ -244,11 +244,13 @@ class DeviceConnection:
         except Exception as e:
             raise ConnectionError(f"find-image 失败: {e}") from e
 
-    def ocr(self, region: dict | None = None, timeout: float = 30.0) -> dict:
-        """POST /ocr 识别屏幕文字
+    def ocr(self, region: dict | None = None, image_base64: str | None = None,
+            timeout: float = 30.0) -> dict:
+        """POST /ocr 识别文字（屏幕截图或指定图片）
 
         Args:
-            region: 可选识别区域 {x, y, w, h}，不传则识别全屏
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏/整图
+            image_base64: 可选图片 base64，传则识别该图片，不传则截屏识别
             timeout: 超时秒数
 
         Returns:
@@ -261,6 +263,8 @@ class DeviceConnection:
         body_dict: dict = {}
         if region:
             body_dict["region"] = region
+        if image_base64:
+            body_dict["image"] = image_base64
         body = json.dumps(body_dict).encode("utf-8")
         try:
             req = urllib.request.Request(url, data=body, method="POST")

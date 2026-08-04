@@ -160,7 +160,7 @@ class TestRootAPIOCR:
         region = {"x": 1, "y": 2, "w": 3, "h": 4}
         result = root_api.ocr_on_device("dev1", region)
         assert result["success"] is True
-        root_api._script.ocr_on_device.assert_called_once_with("dev1", region)
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", region, None)
 
     def test_ocr_on_device_forwards_none_region(self, root_api):
         """region 缺省时应透传 None"""
@@ -168,4 +168,12 @@ class TestRootAPIOCR:
             "device_id": "dev1", "success": False, "texts": [], "error": "x",
         })
         root_api.ocr_on_device("dev1")
-        root_api._script.ocr_on_device.assert_called_once_with("dev1", None)
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", None, None)
+
+    def test_ocr_on_device_forwards_image(self, root_api):
+        """image_base64 参数应原样透传到 ScriptAPI.ocr_on_device"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True, "texts": [], "error": None,
+        })
+        root_api.ocr_on_device("dev1", None, "fake_img_b64")
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", None, "fake_img_b64")

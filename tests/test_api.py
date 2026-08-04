@@ -261,6 +261,14 @@ class TestDeviceConnection:
         assert result["success"] is True
         assert MockAutoJSHandler.ocr_log[-1]["region"] == region
 
+    def test_ocr_with_image_base64(self, mock_server):
+        """ocr 传 image_base64 时请求体含 image 字段"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.ocr(image_base64="fake_img_b64")
+        assert result["success"] is True
+        assert MockAutoJSHandler.ocr_log[-1]["image"] == "fake_img_b64"
+
     def test_ocr_error_response(self, mock_server):
         """设备端返回 500 时抛出 ConnectionError 并包含错误信息"""
         host, port, _ = mock_server

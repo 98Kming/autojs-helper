@@ -72,7 +72,7 @@ declare global {
         find_image_on_device: (device_id: string, img_id: string, threshold?: number, region?: { x: number; y: number; w: number; h: number } | null) => Promise<{
           device_id: string; success: boolean; matches?: { x: number; y: number; similarity: number }[]; matchCount?: number; error?: string | null
         }>
-        ocr_on_device: (device_id: string, region?: { x: number; y: number; w: number; h: number } | null) => Promise<{
+        ocr_on_device: (device_id: string, region?: { x: number; y: number; w: number; h: number } | null, image_base64?: string | null) => Promise<{
           device_id: string; success: boolean; texts: { text: string; confidence: number | null; bounds: { left: number; top: number; right: number; bottom: number } | null }[]; image_base64: string | null; image_width: number | null; image_height: number | null; error: string | null
         }>
 

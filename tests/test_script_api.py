@@ -214,6 +214,14 @@ class TestCodeExec:
         assert result["image_height"] == 2400
         assert result["error"] is None
 
+    def test_ocr_on_device_with_image(self, api, mock_server):
+        """传 image_base64 时透传到设备端请求体 image 字段"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = api.ocr_on_device("dev1", region, image_base64="fake_img")
+        assert result["success"] is True
+
     def test_ocr_on_device_connection_error(self, api, mock_server):
         """连接错误时返回错误 dict 而非抛异常"""
         host, port, _ = mock_server
@@ -269,7 +277,9 @@ def mock_server():
             elif self.path == "/ocr":
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 req = json.loads(body)
-                assert req == {"region": {"x": 1, "y": 2, "w": 3, "h": 4}}
+                assert req.get("region") == {"x": 1, "y": 2, "w": 3, "h": 4}
+                if "image" in req:
+                    assert req["image"] == "fake_img"
                 data = json.dumps({
                     "success": True,
                     "texts": [

@@ -248,20 +248,32 @@ function handleOcr(outputStream, body) {
     try {
         var params = JSON.parse(body);
         var region = params.region || null;
+        var imageB64 = params.image || null;
 
         var img;
-        try {
-            img = captureScreen();
-        } catch (e) {
-            if (!images.requestScreenCapture()) {
-                sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败：请检查截图权限" });
+        var isScreen = false;
+        if (imageB64) {
+            // 图片识别模式：识别 PC 端传入的图片，不截屏
+            img = images.fromBase64(imageB64);
+            if (!img) {
+                sendJson(outputStream, 500, { success: false, texts: [], error: "图片解码失败" });
                 return;
             }
-            img = captureScreen();
-        }
-        if (!img) {
-            sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败" });
-            return;
+        } else {
+            isScreen = true;
+            try {
+                img = captureScreen();
+            } catch (e) {
+                if (!images.requestScreenCapture()) {
+                    sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败：请检查截图权限" });
+                    return;
+                }
+                img = captureScreen();
+            }
+            if (!img) {
+                sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败" });
+                return;
+            }
         }
 
         var rx = region ? region.x : 0;
@@ -338,20 +350,32 @@ function handleOcr(outputStream, body) {
             }
         }
 
-        // 返回识别所用截图（识别结果 bounds 与该截图绝对对应）
-        var jpgBytes = images.toBytes(img, "jpg", 85);
-        var b64 = java.util.Base64.getEncoder().encodeToString(jpgBytes);
-        var iw = img.getWidth();
-        var ih = img.getHeight();
-        img.recycle();
-        sendJson(outputStream, 200, {
-            success: true,
-            texts: texts,
-            image_base64: b64,
-            image_width: iw,
-            image_height: ih,
-            error: null
-        });
+        // 截屏模式返回识别所用截图；图片模式前端已有原图，无需返回
+        if (isScreen) {
+            var jpgBytes = images.toBytes(img, "jpg", 85);
+            var b64 = java.util.Base64.getEncoder().encodeToString(jpgBytes);
+            var iw = img.getWidth();
+            var ih = img.getHeight();
+            img.recycle();
+            sendJson(outputStream, 200, {
+                success: true,
+                texts: texts,
+                image_base64: b64,
+                image_width: iw,
+                image_height: ih,
+                error: null
+            });
+        } else {
+            img.recycle();
+            sendJson(outputStream, 200, {
+                success: true,
+                texts: texts,
+                image_base64: null,
+                image_width: null,
+                image_height: null,
+                error: null
+            });
+        }
     } catch (e) {
         sendJson(outputStream, 500, { success: false, texts: [], error: e.message || String(e) });
     }

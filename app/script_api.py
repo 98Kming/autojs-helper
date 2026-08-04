@@ -285,12 +285,14 @@ class ScriptAPI:
             }
 
     def ocr_on_device(self, device_id: str, region: dict | None = None,
+                      image_base64: str | None = None,
                       timeout: float = 30.0) -> dict:
-        """在设备屏幕上执行 OCR 文字识别
+        """在设备上执行 OCR 文字识别（屏幕截图或指定图片）
 
         Args:
             device_id: 设备 ID
-            region: 可选识别区域 {x, y, w, h}，不传则识别全屏
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏/整图
+            image_base64: 可选图片 base64，传则识别该图片，不传则截屏识别
             timeout: 超时秒数
 
         Returns:
@@ -301,7 +303,7 @@ class ScriptAPI:
         if not conn:
             raise ValueError(f"设备不在线或不存在: {device_id}")
         try:
-            resp = conn.ocr(region=region, timeout=timeout)
+            resp = conn.ocr(region=region, image_base64=image_base64, timeout=timeout)
             return {
                 "device_id": device_id,
                 "success": resp.get("success", False),

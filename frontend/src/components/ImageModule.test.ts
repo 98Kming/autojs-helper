@@ -159,8 +159,8 @@ describe('ImageModule - OCR 功能', () => {
     await wrapper.find('.exec-btn').trigger('click')
     await flushPromises()
 
-    // 全屏识别：region 为 null，设备 id 透传
-    expect(ocrMock).toHaveBeenCalledWith('dev_1', null)
+    // 全屏识别：region 为 null，设备 id 透传，且传入当前图片 base64
+    expect(ocrMock).toHaveBeenCalledWith('dev_1', null, expect.any(String))
   })
 
   it('OCR 执行后渲染结果列表（OCR 模式内可见）', async () => {
@@ -198,8 +198,8 @@ describe('ImageModule - OCR 功能', () => {
     await wrapper.find('.exec-btn').trigger('click')
     await flushPromises()
 
-    // 默认参数 x/y/width/height = 0/0/100/100 换算为 region 对象
-    expect(ocrMock).toHaveBeenCalledWith('dev_1', { x: 0, y: 0, w: 100, h: 100 })
+    // 默认参数 x/y/width/height = 0/0/100/100 换算为 region 对象，且传入当前图片 base64
+    expect(ocrMock).toHaveBeenCalledWith('dev_1', { x: 0, y: 0, w: 100, h: 100 }, expect.any(String))
   })
 
   it('OCR 圈选：canvas 拖拽后自动勾选限定识别区域', async () => {
@@ -232,57 +232,4 @@ describe('ImageModule - OCR 功能', () => {
     expect(wrapper.text()).toContain('高度')
   })
 
-  it('OCR 底图设备下拉存在且默认选中第一台勾选设备', async () => {
-    const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const ocrBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!
-    await ocrBtn.trigger('click')
-    await nextTick()
-    expect(wrapper.text()).toContain('底图设备')
-  })
-
-  it('OCR 执行后替换底图：识别截图保存到图片库并设为当前显示图', async () => {
-    pushSelectedDevice()
-    const ocrMock = vi.fn().mockResolvedValue({
-      device_id: 'dev_1', success: true,
-      texts: [{ text: 'Hello OCR', confidence: 0.95, bounds: null }],
-      image_base64: 'fake_b64', image_width: 100, image_height: 100,
-    })
-    ;(window as any).pywebview.api.ocr_on_device = ocrMock
-
-    // save_image 捕获保存的文件名；保存后 list_images 返回含新截图
-    let savedName = ''
-    ;(window as any).pywebview.api.save_image = vi.fn().mockImplementation(async (filename: string) => {
-      savedName = filename
-      return { success: true, id: filename }
-    })
-    ;(window as any).pywebview.api.list_images = vi.fn().mockImplementation(async () => {
-      if (savedName) {
-        return [{ id: savedName, name: savedName, time: '今天', width: 100, height: 100, dataUrl: '' }]
-      }
-      return [
-        { id: '1', name: 'a.png', time: '今天', width: 100, height: 100, dataUrl: '' },
-        { id: '2', name: 'b.png', time: '今天', width: 100, height: 100, dataUrl: '' },
-        { id: '3', name: 'c.png', time: '昨天', width: 200, height: 200, dataUrl: '' },
-      ]
-    })
-
-    const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-
-    await wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!.trigger('click')
-    await nextTick()
-    await wrapper.find('.exec-btn').trigger('click')
-    await flushPromises()
-
-    // 识别截图以 ocr_<设备名前8位>_<时间戳>.jpg 保存，内容为识别截图 base64
-    expect(savedName).toMatch(/^ocr_dev1_\d{4}-\d{2}-\d{2}T/)
-    expect((window as any).pywebview.api.save_image).toHaveBeenCalledWith(savedName, 'fake_b64')
-    // 替换后当前显示图 = 新保存的识别截图（loadImageDataUrl 仅对显示图调用）
-    expect((window as any).pywebview.api.get_image_data).toHaveBeenLastCalledWith(savedName)
-    // 底图替换后 OCR 结果保留（结果与新底图对应）
-    expect(wrapper.text()).toContain('Hello OCR')
-  })
 })
