@@ -933,8 +933,8 @@ watch(() => [params.crop.x, params.crop.y, params.crop.width, params.crop.height
   }
 })
 
-// OCR 参数变更 → 重绘圈选框
-watch(() => [params.ocr.x, params.ocr.y, params.ocr.width, params.ocr.height], () => {
+// OCR 参数变更 → 重绘圈选框（regionEnabled 切换时也要重绘/清空）
+watch(() => [params.ocr.x, params.ocr.y, params.ocr.width, params.ocr.height, params.ocr.regionEnabled], () => {
   if (activeFn.value === 'ocr') {
     nextTick(() => drawCropOverlay())
   }
@@ -1407,6 +1407,11 @@ function onCropMouseLeave() {
 function drawCropOverlay() {
   const canvas = cropCanvasRef.value
   if (!canvas || !selectedImage.value) return
+  // OCR 模式未启用限定区域时不绘制选框（重设宽高清空旧选框，避免残留）
+  if (activeFn.value === 'ocr' && !params.ocr.regionEnabled) {
+    canvas.width = canvas.width
+    return
+  }
   const ctx = canvas.getContext('2d')!
   const container = previewContainerRef.value!
   canvas.width = container.clientWidth
