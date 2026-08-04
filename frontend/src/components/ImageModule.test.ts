@@ -161,6 +161,25 @@ describe('ImageModule - OCR 功能', () => {
     expect(ocrMock).toHaveBeenCalledWith('dev_1', null)
   })
 
+  it('OCR 执行后渲染结果列表（OCR 模式内可见）', async () => {
+    pushSelectedDevice()
+    mockOcrApi()
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    // 停留在 OCR 模式，结果列表（含识别文本）可见
+    expect(wrapper.text()).toContain('OCR 结果')
+    expect(wrapper.text()).toContain('Hello OCR')
+    expect(wrapper.find('.recognize-results').exists()).toBe(true)
+  })
+
   it('OCR 执行：勾选限定区域后向 ocr_on_device 透传 region', async () => {
     pushSelectedDevice()
     const ocrMock = mockOcrApi()

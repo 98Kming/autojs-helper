@@ -194,6 +194,22 @@
                   </div>
                 </div>
               </template>
+              <!-- OCR 结果 -->
+              <div v-if="ocrResults.length > 0" class="recognize-results">
+                <div class="results-header">OCR 结果</div>
+                <div v-for="dr in ocrResults" :key="dr.device_id" class="device-result">
+                  <div class="device-label">{{ dr.device_id.slice(0, 8) }}</div>
+                  <div v-if="dr.error" class="result-error">{{ dr.error }}</div>
+                  <div v-else-if="dr.texts.length === 0" class="result-empty">未识别到文字</div>
+                  <div v-else>
+                    <div v-for="(t, i) in dr.texts" :key="i" class="match-item">
+                      <span class="match-idx">{{ i + 1 }}</span>
+                      <span class="match-coords" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ t.text }}</span>
+                      <span class="match-sim">{{ t.confidence ?? '' }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </template>
 
             <!-- 灰度化 -->
@@ -323,22 +339,6 @@
                       <span class="match-idx">{{ i + 1 }}</span>
                       <span class="match-coords">({{ m.x }}, {{ m.y }})</span>
                       <span class="match-sim">{{ m.similarity.toFixed(4) }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <!-- OCR 结果 -->
-              <div v-if="ocrResults.length > 0" class="recognize-results">
-                <div class="results-header">OCR 结果</div>
-                <div v-for="dr in ocrResults" :key="dr.device_id" class="device-result">
-                  <div class="device-label">{{ dr.device_id.slice(0, 8) }}</div>
-                  <div v-if="dr.error" class="result-error">{{ dr.error }}</div>
-                  <div v-else-if="dr.texts.length === 0" class="result-empty">未识别到文字</div>
-                  <div v-else>
-                    <div v-for="(t, i) in dr.texts" :key="i" class="match-item">
-                      <span class="match-idx">{{ i + 1 }}</span>
-                      <span class="match-coords" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ t.text }}</span>
-                      <span class="match-sim">{{ t.confidence ?? '' }}</span>
                     </div>
                   </div>
                 </div>
