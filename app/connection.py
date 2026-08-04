@@ -244,6 +244,40 @@ class DeviceConnection:
         except Exception as e:
             raise ConnectionError(f"find-image 失败: {e}") from e
 
+    def ocr(self, region: dict | None = None, timeout: float = 30.0) -> dict:
+        """POST /ocr 识别屏幕文字
+
+        Args:
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏
+            timeout: 超时秒数
+
+        Returns:
+            dict: {"success": true, "texts": [...], "error": null}
+
+        Raises:
+            ConnectionError
+        """
+        url = f"{self.base_url}/ocr"
+        body_dict: dict = {}
+        if region:
+            body_dict["region"] = region
+        body = json.dumps(body_dict).encode("utf-8")
+        try:
+            req = urllib.request.Request(url, data=body, method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("error", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"ocr 失败: {msg}") from e
+        except Exception as e:
+            raise ConnectionError(f"ocr 失败: {e}") from e
+
     def get_device_info(self) -> dict:
         """GET /info 获取扩展设备信息
 
