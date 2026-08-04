@@ -6,7 +6,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-from autojs_mcp import DeviceManager, list_devices, exec_code, screenshot, find_image
+from autojs_mcp import DeviceManager, list_devices, exec_code, screenshot, find_image, ocr
 from app.api import DeviceInfo
 
 
@@ -185,3 +185,51 @@ class TestMCPTools:
         result = find_image("test-device", "/nonexistent/path.png")
         assert result["found"] is False
         assert "不存在" in result["error"]
+
+    @patch("autojs_mcp.get_manager")
+    def test_ocr_tool_success(self, mock_get_mgr):
+        """ocr tool 全屏识别成功"""
+        mock_mgr = MagicMock()
+        mock_conn = MagicMock()
+        mock_conn.ocr.return_value = {
+            "success": True,
+            "texts": [{"text": "你好", "confidence": 0.98,
+                       "bounds": {"left": 100, "top": 200, "right": 300, "bottom": 260}}],
+            "error": None,
+        }
+        mock_mgr.get_device_by_name.return_value = ("dev1", MagicMock())
+        mock_mgr.get_connection.return_value = mock_conn
+        mock_get_mgr.return_value = mock_mgr
+
+        result = ocr("test-device")
+        assert result["success"] is True
+        assert result["texts"][0]["text"] == "你好"
+        assert result["texts"][0]["bounds"]["left"] == 100
+        mock_conn.ocr.assert_called_once_with(region=None, timeout=30.0)
+
+    @patch("autojs_mcp.get_manager")
+    def test_ocr_tool_with_region(self, mock_get_mgr):
+        """ocr tool 带 region 调用"""
+        mock_mgr = MagicMock()
+        mock_conn = MagicMock()
+        mock_conn.ocr.return_value = {"success": True, "texts": [], "error": None}
+        mock_mgr.get_device_by_name.return_value = ("dev1", MagicMock())
+        mock_mgr.get_connection.return_value = mock_conn
+        mock_get_mgr.return_value = mock_mgr
+
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = ocr("test-device", region=region)
+        assert result["success"] is True
+        mock_conn.ocr.assert_called_once_with(region=region, timeout=30.0)
+
+    @patch("autojs_mcp.get_manager")
+    def test_ocr_tool_device_not_found(self, mock_get_mgr):
+        """ocr tool 设备不存在应返回错误"""
+        mock_mgr = MagicMock()
+        mock_mgr.get_device_by_name.side_effect = ValueError("未找到设备 'bad'")
+        mock_get_mgr.return_value = mock_mgr
+
+        result = ocr("bad")
+        assert result["success"] is False
+        assert result["texts"] == []
+        assert "未找到设备" in result["error"]
