@@ -244,6 +244,107 @@ function handleFindImage(outputStream, body) {
     }
 }
 
+function handleOcr(outputStream, body) {
+    try {
+        var params = JSON.parse(body);
+        var region = params.region || null;
+
+        var img;
+        try {
+            img = captureScreen();
+        } catch (e) {
+            if (!images.requestScreenCapture()) {
+                sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败：请检查截图权限" });
+                return;
+            }
+            img = captureScreen();
+        }
+        if (!img) {
+            sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败" });
+            return;
+        }
+
+        var rx = region ? region.x : 0;
+        var ry = region ? region.y : 0;
+        var rw = region ? region.w : img.getWidth();
+        var rh = region ? region.h : img.getHeight();
+
+        var texts = [];
+        var got = false;
+        var clip = null;
+
+        // 三路降级：gmlkit → gml → AutoJS6 ocr
+        if (!got && typeof gmlkit !== 'undefined') {
+            try {
+                clip = images.clip(img, rx, ry, rw, rh);
+                if (clip) {
+                    var root = gmlkit.ocr(clip, 'zh');
+                    var kids = root && root.children;
+                    if (kids && kids.length > 0) {
+                        for (var i = 0; i < kids.length; i++) {
+                            var k = kids[i];
+                            var b = k.bounds;
+                            // children bounds 是相对裁剪图的坐标，加回偏移得到屏幕绝对坐标
+                            texts.push({
+                                text: k.text || "",
+                                confidence: (typeof k.confidence === 'number' && k.confidence >= 0) ? k.confidence : null,
+                                bounds: b ? { left: b.left + rx, top: b.top + ry, right: b.right + rx, bottom: b.bottom + ry } : null
+                            });
+                        }
+                    } else if (root && root.text) {
+                        texts.push({ text: root.text, confidence: null, bounds: null });
+                    }
+                    got = texts.length > 0;
+                }
+            } catch (e) {
+                got = false;
+            }
+            if (clip) { try { clip.recycle(); } catch (e) {} }
+            clip = null;
+        }
+
+        if (!got && typeof gml !== 'undefined') {
+            try {
+                var arr = gml.ocr(img, [rx, ry, rw, rh]);
+                if (arr && arr.length > 0) {
+                    var first = arr[0];
+                    var txt = (first && first.text) ? first.text : String(first || "");
+                    if (txt) {
+                        texts.push({ text: txt, confidence: null, bounds: null });
+                        got = true;
+                    }
+                }
+            } catch (e) {
+                got = false;
+            }
+        }
+
+        if (!got && typeof ocr !== 'undefined') {
+            try {
+                var opts = region ? { region: [rx, ry, rw, rh] } : undefined;
+                var results = ocr.recognizeText(img, opts);
+                for (var i = 0; i < results.length; i++) {
+                    var it = results[i];
+                    var b2 = it.bounds;
+                    texts.push({
+                        text: it.text || "",
+                        confidence: (typeof it.confidence === 'number') ? it.confidence : null,
+                        bounds: b2 ? { left: b2.left, top: b2.top, right: b2.right, bottom: b2.bottom } : null
+                    });
+                }
+                got = texts.length > 0;
+            } catch (e) {
+                got = false;
+            }
+        }
+
+        img.recycle();
+        sendJson(outputStream, 200, { success: true, texts: texts, error: null });
+    } catch (e) {
+        sendJson(outputStream, 500, { success: false, texts: [], error: e.message || String(e) });
+    }
+}
+
 function handle404(outputStream, path) {
     sendJson(outputStream, 404, { status: "error", message: "端点不存在: " + path });
 }
@@ -264,6 +365,8 @@ function route(method, path, outputStream, body, headers) {
         handleScreenshot(outputStream);
     } else if (path === "/find-image" && method === "POST") {
         handleFindImage(outputStream, body);
+    } else if (path === "/ocr" && method === "POST") {
+        handleOcr(outputStream, body);
     } else {
         handle404(outputStream, path);
     }
