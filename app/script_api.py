@@ -294,7 +294,8 @@ class ScriptAPI:
             timeout: 超时秒数
 
         Returns:
-            dict: {"device_id", "success", "texts", "error"}
+            dict: {"device_id", "success", "texts", "image_base64",
+                   "image_width", "image_height", "error"}
         """
         conn = self._connections.get(device_id)
         if not conn:
@@ -305,6 +306,9 @@ class ScriptAPI:
                 "device_id": device_id,
                 "success": resp.get("success", False),
                 "texts": resp.get("texts", []),
+                "image_base64": resp.get("image_base64"),
+                "image_width": resp.get("image_width"),
+                "image_height": resp.get("image_height"),
                 "error": resp.get("error"),
             }
         except ConnectionError as e:
@@ -312,5 +316,8 @@ class ScriptAPI:
                 "device_id": device_id,
                 "success": False,
                 "texts": [],
+                "image_base64": None,
+                "image_width": None,
+                "image_height": None,
                 "error": str(e),
             }

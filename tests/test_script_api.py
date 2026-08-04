@@ -209,6 +209,9 @@ class TestCodeExec:
         assert result["device_id"] == "dev1"
         assert result["success"] is True
         assert result["texts"][0]["text"] == "识别文字"
+        assert result["image_base64"] == "fake_b64"
+        assert result["image_width"] == 1080
+        assert result["image_height"] == 2400
         assert result["error"] is None
 
     def test_ocr_on_device_connection_error(self, api, mock_server):
@@ -273,6 +276,9 @@ def mock_server():
                         {"text": "识别文字", "confidence": 0.9,
                          "bounds": {"left": 1, "top": 2, "right": 3, "bottom": 4}},
                     ],
+                    "image_base64": "fake_b64",
+                    "image_width": 1080,
+                    "image_height": 2400,
                 }).encode()
                 self._send_json(200, data)
             else:

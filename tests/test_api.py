@@ -98,7 +98,9 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
                         {"text": "你好", "confidence": 0.98,
                          "bounds": {"left": 100, "top": 200, "right": 300, "bottom": 260}},
                     ],
-                    "error": None,  # 与设备端 handleOcr 成功响应一致
+                    "image_base64": "fake_image_base64_data",
+                    "image_width": 1080,
+                    "image_height": 2400,
                 }).encode("utf-8")
             else:
                 data = json.dumps({
@@ -245,6 +247,9 @@ class TestDeviceConnection:
         assert result["success"] is True
         assert result["texts"][0]["text"] == "你好"
         assert result["texts"][0]["bounds"]["left"] == 100
+        assert result["image_base64"] == "fake_image_base64_data"
+        assert result["image_width"] == 1080
+        assert result["image_height"] == 2400
 
     def test_ocr_region(self, mock_server):
         """ocr 带 region 参数，region 应透传到请求体"""
