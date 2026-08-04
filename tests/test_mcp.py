@@ -233,3 +233,18 @@ class TestMCPTools:
         assert result["success"] is False
         assert result["texts"] == []
         assert "未找到设备" in result["error"]
+
+    @patch("autojs_mcp.get_manager")
+    def test_ocr_tool_connection_error(self, mock_get_mgr):
+        """ocr tool 连接失败应返回错误信息"""
+        mock_mgr = MagicMock()
+        mock_conn = MagicMock()
+        mock_conn.ocr.side_effect = ConnectionError("ocr 失败: 设备离线")
+        mock_mgr.get_device_by_name.return_value = ("dev1", MagicMock())
+        mock_mgr.get_connection.return_value = mock_conn
+        mock_get_mgr.return_value = mock_mgr
+
+        result = ocr("test-device")
+        assert result["success"] is False
+        assert result["texts"] == []
+        assert "设备离线" in result["error"]
