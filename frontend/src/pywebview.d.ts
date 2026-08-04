@@ -73,7 +73,7 @@ declare global {
           device_id: string; success: boolean; matches?: { x: number; y: number; similarity: number }[]; matchCount?: number; error?: string | null
         }>
         ocr_on_device: (device_id: string, region?: { x: number; y: number; w: number; h: number } | null) => Promise<{
-          device_id: string; success: boolean; texts: { text: string; confidence: number | null; bounds: { left: number; top: number; right: number; bottom: number } | null }[]; error: string | null
+          device_id: string; success: boolean; texts: { text: string; confidence: number | null; bounds: { left: number; top: number; right: number; bottom: number } | null }[]; image_base64: string | null; image_width: number | null; image_height: number | null; error: string | null
         }>
 
         // 勾选状态
