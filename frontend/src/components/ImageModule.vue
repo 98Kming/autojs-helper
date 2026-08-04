@@ -76,7 +76,7 @@
           style="position: fixed; pointer-events: none; z-index: 1000;
             border: 2px solid rgba(255,255,255,0.8);
             border-radius: 4px; box-shadow: 0 2px 12px rgba(0,0,0,0.3);" />
-        <canvas v-if="activeFn === 'crop' && selectedImage"
+        <canvas v-if="(activeFn === 'crop' || activeFn === 'ocr') && selectedImage"
           ref="cropCanvasRef"
           class="crop-overlay"
           @mousedown="onCropMouseDown"
@@ -84,6 +84,10 @@
           @mouseup="onCropMouseUp"
           @mouseleave="onCropMouseLeave"
         />
+        <canvas v-if="activeFn === 'ocr' && ocrHasBounds"
+          ref="ocrResultCanvasRef"
+          class="crop-overlay"
+          style="pointer-events: none;" />
         <div class="info-bar" v-if="selectedImage">
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
@@ -159,6 +163,37 @@
                   文件名拼接坐标
                 </el-checkbox>
               </div>
+            </template>
+
+            <!-- OCR 识别 -->
+            <template v-if="activeFn === 'ocr'">
+              <div class="param-row" style="padding: 4px 0;">
+                <el-checkbox v-model="params.ocr.regionEnabled" size="small">
+                  限定识别区域
+                </el-checkbox>
+              </div>
+              <template v-if="params.ocr.regionEnabled">
+                <div class="param-row">
+                  <div class="param-group half">
+                    <label class="param-label">X</label>
+                    <el-input-number v-model="params.ocr.x" size="small" :min="0" controls-position="right" />
+                  </div>
+                  <div class="param-group half">
+                    <label class="param-label">Y</label>
+                    <el-input-number v-model="params.ocr.y" size="small" :min="0" controls-position="right" />
+                  </div>
+                </div>
+                <div class="param-row">
+                  <div class="param-group half">
+                    <label class="param-label">宽度</label>
+                    <el-input-number v-model="params.ocr.width" size="small" :min="1" controls-position="right" />
+                  </div>
+                  <div class="param-group half">
+                    <label class="param-label">高度</label>
+                    <el-input-number v-model="params.ocr.height" size="small" :min="1" controls-position="right" />
+                  </div>
+                </div>
+              </template>
             </template>
 
             <!-- 灰度化 -->
@@ -292,6 +327,22 @@
                   </div>
                 </div>
               </div>
+              <!-- OCR 结果 -->
+              <div v-if="ocrResults.length > 0" class="recognize-results">
+                <div class="results-header">OCR 结果</div>
+                <div v-for="dr in ocrResults" :key="dr.device_id" class="device-result">
+                  <div class="device-label">{{ dr.device_id.slice(0, 8) }}</div>
+                  <div v-if="dr.error" class="result-error">{{ dr.error }}</div>
+                  <div v-else-if="dr.texts.length === 0" class="result-empty">未识别到文字</div>
+                  <div v-else>
+                    <div v-for="(t, i) in dr.texts" :key="i" class="match-item">
+                      <span class="match-idx">{{ i + 1 }}</span>
+                      <span class="match-coords" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ t.text }}</span>
+                      <span class="match-sim">{{ t.confidence ?? '' }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </template>
             <!-- 取色 -->
             <template v-if="activeFn === 'color-picker'">
@@ -408,11 +459,13 @@ const functions = [
   { key: 'threshold', label: '阈值化', icon: '⬛' },
   { key: 'binary', label: '二值化', icon: '▣' },
   { key: 'recognize', label: '识图', icon: '👁️' },
+  { key: 'ocr', label: 'OCR识别', icon: '🔤' },
   { key: 'color-picker', label: '取色', icon: '🎨' },
 ]
 
 const params = reactive({
   crop: { x: 0, y: 0, width: 100, height: 100, filename: '', appendCoords: true },
+  ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false },
   grayscale: { filename: '' },
   threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
   binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
@@ -502,6 +555,9 @@ const cropCanvasRef = ref<HTMLCanvasElement | null>(null)
 const isCropping = ref(false)
 const cropStart = ref({ x: 0, y: 0 })
 
+// 圈选目标参数：裁剪/OCR 共用同一套 overlay 交互
+const regionParams = computed(() => activeFn.value === 'crop' ? params.crop : params.ocr)
+
 // 文件名是否曾被用户手动编辑
 const filenameCustomized = ref(false)
 
@@ -529,6 +585,23 @@ interface DeviceMatchResult {
   error?: string | null
 }
 const recognizeResults = ref<DeviceMatchResult[]>([])
+
+// OCR 结果
+interface DeviceOcrResult {
+  device_id: string
+  texts: Array<{
+    text: string
+    confidence: number | null
+    bounds: { left: number; top: number; right: number; bottom: number } | null
+  }>
+  error: string | null
+}
+
+const ocrResults = ref<DeviceOcrResult[]>([])
+const ocrResultCanvasRef = ref<HTMLCanvasElement | null>(null)
+const ocrHasBounds = computed(() =>
+  ocrResults.value.some(dr => dr.texts.some(t => t.bounds !== null))
+)
 
 interface ColorSample {
   id: number
@@ -847,14 +920,22 @@ watch(selectedId, async (id) => {
   } else {
     selectedImage.value = null
   }
-  // 切换选中图片 → 清空识图结果
+  // 切换选中图片 → 清空识图/OCR 结果
   recognizeResults.value = []
+  ocrResults.value = []
 })
 
 // 裁剪参数变更 → 重绘裁剪框 + 更新文件名
 watch(() => [params.crop.x, params.crop.y, params.crop.width, params.crop.height], () => {
   if (activeFn.value === 'crop') {
     updateSuggestedFilename()
+    nextTick(() => drawCropOverlay())
+  }
+})
+
+// OCR 参数变更 → 重绘圈选框
+watch(() => [params.ocr.x, params.ocr.y, params.ocr.width, params.ocr.height], () => {
+  if (activeFn.value === 'ocr') {
     nextTick(() => drawCropOverlay())
   }
 })
@@ -867,8 +948,13 @@ watch(activeFn, (fn) => {
   if (fn !== 'recognize') {
     recognizeResults.value = []
   }
-  if (fn === 'crop') {
+  // 离开 OCR → 清空结果
+  if (fn !== 'ocr') {
+    ocrResults.value = []
+  }
+  if (fn === 'crop' || fn === 'ocr') {
     nextTick(() => drawCropOverlay())
+    if (fn === 'ocr') nextTick(() => drawOcrResultOverlay())
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
@@ -883,8 +969,11 @@ watch(selectedImage, () => {
 
 // 缩放/平移 → 重绘裁剪框
 watch([zoomLevel, panOffset], () => {
-  if (activeFn.value === 'crop') {
+  if (activeFn.value === 'crop' || activeFn.value === 'ocr') {
     drawCropOverlay()
+  }
+  if (activeFn.value === 'ocr') {
+    drawOcrResultOverlay()
   }
 })
 
@@ -1094,6 +1183,7 @@ async function executeByFunction() {
     case 'threshold': return executeThreshold()
     case 'binary': return executeBinary()
     case 'recognize': return executeFindImage()
+    case 'ocr': return executeOcr()
     case 'color-picker': return // 取色不需要执行
   }
 }
@@ -1220,6 +1310,35 @@ async function executeFindImage() {
   } catch (e) { ElMessage.error('识图失败: ' + String(e)) }
 }
 
+async function executeOcr() {
+  const ids = [...deviceSelectedIds.value]
+  if (ids.length === 0) { ElMessage.warning('请先在设备面板中勾选设备'); return }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('OCR 功能需要 pywebview 环境'); return }
+
+  const p = params.ocr
+  let region = null
+  if (p.regionEnabled) {
+    if (p.width <= 0 || p.height <= 0) {
+      ElMessage.warning('请设置有效的识别区域')
+      return
+    }
+    region = { x: p.x, y: p.y, w: p.width, h: p.height }
+  }
+
+  try {
+    const results = await Promise.all(ids.map(device_id =>
+      api.ocr_on_device(device_id, region)
+    ))
+    ocrResults.value = results.map(r => ({
+      device_id: r.device_id,
+      texts: (r.success && r.texts) ? r.texts : [],
+      error: r.success ? null : (r.error || '未知错误'),
+    }))
+    nextTick(() => drawOcrResultOverlay())
+  } catch (e) { ElMessage.error('OCR 失败: ' + String(e)) }
+}
+
 // ---- 裁剪覆盖层 ----
 
 function getImageCoords(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -1237,7 +1356,7 @@ function getImageCoords(clientX: number, clientY: number): { x: number; y: numbe
 }
 
 function onCropMouseDown(e: MouseEvent) {
-  if (e.button !== 0 || activeFn.value !== 'crop') return
+  if (e.button !== 0 || (activeFn.value !== 'crop' && activeFn.value !== 'ocr')) return
   // 放大镜追踪
   lastMousePos.value = { x: e.clientX, y: e.clientY }
   tryShowMagnifier(e.clientX, e.clientY)
@@ -1245,10 +1364,11 @@ function onCropMouseDown(e: MouseEvent) {
   if (!coords) return
   isCropping.value = true
   cropStart.value = coords
-  params.crop.x = coords.x
-  params.crop.y = coords.y
-  params.crop.width = 0
-  params.crop.height = 0
+  const p = regionParams.value
+  p.x = coords.x
+  p.y = coords.y
+  p.width = 0
+  p.height = 0
 }
 
 function onCropMouseMove(e: MouseEvent) {
@@ -1256,22 +1376,27 @@ function onCropMouseMove(e: MouseEvent) {
   lastMousePos.value = { x: e.clientX, y: e.clientY }
   tryShowMagnifier(e.clientX, e.clientY)
 
-  if (!isCropping.value || activeFn.value !== 'crop') return
+  if (!isCropping.value || (activeFn.value !== 'crop' && activeFn.value !== 'ocr')) return
   const coords = getImageCoords(e.clientX, e.clientY)
   if (!coords) return
   const x = Math.min(cropStart.value.x, coords.x)
   const y = Math.min(cropStart.value.y, coords.y)
   const w = Math.abs(coords.x - cropStart.value.x)
   const h = Math.abs(coords.y - cropStart.value.y)
-  params.crop.x = Math.max(0, x)
-  params.crop.y = Math.max(0, y)
-  params.crop.width = Math.min(w, (selectedImage.value?.width || 0) - params.crop.x)
-  params.crop.height = Math.min(h, (selectedImage.value?.height || 0) - params.crop.y)
+  const p = regionParams.value
+  p.x = Math.max(0, x)
+  p.y = Math.max(0, y)
+  p.width = Math.min(w, (selectedImage.value?.width || 0) - p.x)
+  p.height = Math.min(h, (selectedImage.value?.height || 0) - p.y)
   drawCropOverlay()
 }
 
 function onCropMouseUp() {
   isCropping.value = false
+  // OCR 圈选完成 → 启用限定区域
+  if (activeFn.value === 'ocr' && regionParams.value.width > 0) {
+    params.ocr.regionEnabled = true
+  }
 }
 
 function onCropMouseLeave() {
@@ -1287,7 +1412,7 @@ function drawCropOverlay() {
   canvas.width = container.clientWidth
   canvas.height = container.clientHeight
 
-  const { x, y, width, height } = params.crop
+  const { x, y, width, height } = regionParams.value
   const tx = centerOffset.value.x + panOffset.value.x
   const ty = centerOffset.value.y + panOffset.value.y
   const sc = zoomLevel.value
@@ -1305,6 +1430,38 @@ function drawCropOverlay() {
   ctx.strokeStyle = '#409eff'
   ctx.lineWidth = 2
   ctx.strokeRect(tx + x * sc, ty + y * sc, width * sc, height * sc)
+}
+
+function drawOcrResultOverlay() {
+  const canvas = ocrResultCanvasRef.value
+  if (!canvas || !selectedImage.value) return
+  const ctx = canvas.getContext('2d')!
+  const container = previewContainerRef.value!
+  canvas.width = container.clientWidth
+  canvas.height = container.clientHeight
+
+  const tx = centerOffset.value.x + panOffset.value.x
+  const ty = centerOffset.value.y + panOffset.value.y
+  const sc = zoomLevel.value
+
+  ctx.font = '11px sans-serif'
+  for (const dr of ocrResults.value) {
+    for (const t of dr.texts) {
+      const b = t.bounds
+      if (!b) continue
+      const bx = tx + b.left * sc
+      const by = ty + b.top * sc
+      const bw = (b.right - b.left) * sc
+      const bh = (b.bottom - b.top) * sc
+      ctx.fillStyle = 'rgba(64, 158, 255, 0.15)'
+      ctx.fillRect(bx, by, bw, bh)
+      ctx.strokeStyle = '#409eff'
+      ctx.lineWidth = 1
+      ctx.strokeRect(bx, by, bw, bh)
+      ctx.fillStyle = 'rgba(64, 158, 255, 0.85)'
+      ctx.fillText(t.text.slice(0, 20), bx, Math.max(0, by - 3))
+    }
+  }
 }
 
 // ---- 截图功能 ----

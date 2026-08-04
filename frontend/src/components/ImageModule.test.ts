@@ -77,6 +77,16 @@ describe('ImageModule - 表格自适应高度', () => {
     expect(colorPickerBtn).toBeDefined()
   })
 
+  it('OCR 功能按钮存在', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const buttons = wrapper.findAll('.fn-btn')
+    const ocrBtn = buttons.find(b => b.text().includes('OCR'))
+    expect(ocrBtn).toBeDefined()
+  })
+
   it('取色模式提示文案', async () => {
     const wrapper = mount(ImageModule, { attachTo: document.body })
     await new Promise(r => setTimeout(r, 50))
