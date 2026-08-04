@@ -101,6 +101,7 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
                     "image_base64": "fake_image_base64_data",
                     "image_width": 1080,
                     "image_height": 2400,
+                    "error": None,
                 }).encode("utf-8")
             else:
                 data = json.dumps({
