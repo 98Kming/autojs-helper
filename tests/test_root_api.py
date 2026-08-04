@@ -6,6 +6,7 @@
 
 import os
 import tempfile
+from unittest import mock
 
 import pytest
 
@@ -144,3 +145,27 @@ class TestRootAPIImageRename:
         result = root_api.rename_image("../safe.png", "renamed.png")
         assert not result["success"]
         assert "非法" in result["reason"]
+
+
+class TestRootAPIOCR:
+    """ocr_on_device 转发层测试"""
+
+    def test_ocr_on_device_forwards_region(self, root_api):
+        """region 参数应原样透传到 ScriptAPI.ocr_on_device"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True,
+            "texts": [{"text": "你好", "confidence": None, "bounds": None}],
+            "error": None,
+        })
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = root_api.ocr_on_device("dev1", region)
+        assert result["success"] is True
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", region)
+
+    def test_ocr_on_device_forwards_none_region(self, root_api):
+        """region 缺省时应透传 None"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False, "texts": [], "error": "x",
+        })
+        root_api.ocr_on_device("dev1")
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", None)

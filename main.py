@@ -128,6 +128,10 @@ class _RootAPI:
         return self._script.find_image_on_device(device_id, img_id, threshold=threshold,
                                                   region=region, image_api=self._image)
 
+    def ocr_on_device(self, device_id: str, region: dict | None = None) -> dict:
+        # 只透传 device_id 和 region，timeout 用 ScriptAPI 默认值
+        return self._script.ocr_on_device(device_id, region)
+
     # ---- ScriptAPI 转发 ----
 
     def script_list(self) -> list[dict]:
