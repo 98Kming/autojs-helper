@@ -195,6 +195,9 @@ class TestMCPTools:
             "success": True,
             "texts": [{"text": "你好", "confidence": 0.98,
                        "bounds": {"left": 100, "top": 200, "right": 300, "bottom": 260}}],
+            "image_base64": "fake_b64",
+            "image_width": 1080,
+            "image_height": 2400,
             "error": None,
         }
         mock_mgr.get_device_by_name.return_value = ("dev1", MagicMock())
@@ -205,6 +208,9 @@ class TestMCPTools:
         assert result["success"] is True
         assert result["texts"][0]["text"] == "你好"
         assert result["texts"][0]["bounds"]["left"] == 100
+        assert result["image_base64"] == "fake_b64"
+        assert result["image_width"] == 1080
+        assert result["image_height"] == 2400
         mock_conn.ocr.assert_called_once_with(region=None, timeout=30.0)
 
     @patch("autojs_mcp.get_manager")

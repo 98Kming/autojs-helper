@@ -222,12 +222,17 @@ def ocr(device_name: str, region: dict | None = None) -> dict:
         return {
             "success": resp.get("success", False),
             "texts": resp.get("texts", []),
+            "image_base64": resp.get("image_base64"),
+            "image_width": resp.get("image_width"),
+            "image_height": resp.get("image_height"),
             "error": resp.get("error"),
         }
     except ValueError as e:
-        return {"success": False, "texts": [], "error": str(e)}
+        return {"success": False, "texts": [], "image_base64": None,
+                "image_width": None, "image_height": None, "error": str(e)}
     except ConnectionError as e:
-        return {"success": False, "texts": [], "error": str(e)}
+        return {"success": False, "texts": [], "image_base64": None,
+                "image_width": None, "image_height": None, "error": str(e)}
 
 
 # ---- 入口 ----
