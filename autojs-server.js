@@ -338,8 +338,20 @@ function handleOcr(outputStream, body) {
             }
         }
 
+        // 返回识别所用截图（识别结果 bounds 与该截图绝对对应）
+        var jpgBytes = images.toBytes(img, "jpg", 85);
+        var b64 = java.util.Base64.getEncoder().encodeToString(jpgBytes);
+        var iw = img.getWidth();
+        var ih = img.getHeight();
         img.recycle();
-        sendJson(outputStream, 200, { success: true, texts: texts, error: null });
+        sendJson(outputStream, 200, {
+            success: true,
+            texts: texts,
+            image_base64: b64,
+            image_width: iw,
+            image_height: ih,
+            error: null
+        });
     } catch (e) {
         sendJson(outputStream, 500, { success: false, texts: [], error: e.message || String(e) });
     }
