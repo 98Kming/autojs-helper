@@ -465,9 +465,21 @@ events.on("exit", function () {
 
 try {
     // 必须先 setReuseAddress(true) 再 bind，否则 SO_REUSEADDR 不生效
-    server = new ServerSocket();
-    server.setReuseAddress(true);
-    server.bind(new InetSocketAddress(PORT));
+    // bind 失败（端口被旧实例占用/TIME_WAIT）时自动重试，等待端口释放
+    var bindOk = false;
+    for (var i = 0; i < 10 && !bindOk; i++) {
+        try {
+            server = new ServerSocket();
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(PORT));
+            bindOk = true;
+        } catch (e) {
+            if (i < 9) { java.lang.Thread.sleep(2000); }
+        }
+    }
+    if (!bindOk) {
+        throw new java.lang.Exception("端口 " + PORT + " 绑定失败（重试 10 次后仍被占用）");
+    }
     // accept() 每 1 秒超时一次，让主循环有机会检查 running 标志
     // 这样就不用依赖 exit 回调跨线程关闭 socket，避免了竞态条件
     server.setSoTimeout(1000);
