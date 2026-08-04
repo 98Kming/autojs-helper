@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ImageModule from './ImageModule.vue'
+import { useDevices } from '@/composables/useDevices'
 
 beforeEach(() => {
   ;(window as any).pywebview = {
@@ -100,5 +101,113 @@ describe('ImageModule - 表格自适应高度', () => {
 
     // 进入取色模式，显示取色提示（组件挂载后已自动选中第一张图片，显示点击提示）
     expect(wrapper.text()).toContain('点击图片完成取色')
+  })
+})
+
+describe('ImageModule - OCR 功能', () => {
+  /** 注入一台已勾选设备到 useDevices 共享状态，供 OCR 执行使用 */
+  function pushSelectedDevice() {
+    const { devices } = useDevices()
+    devices.value.push({
+      id: 'dev_1', name: 'dev1', ip: '127.0.0.1', port: 5037, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    })
+  }
+
+  /** mock ocr_on_device，返回带文本的识别结果 */
+  function mockOcrApi() {
+    const ocrMock = vi.fn().mockResolvedValue({
+      device_id: 'dev_1', success: true,
+      texts: [{ text: 'Hello OCR', confidence: 0.95, bounds: null }],
+    })
+    ;(window as any).pywebview.api.ocr_on_device = ocrMock
+    return ocrMock
+  }
+
+  it('点击 OCR 按钮显示「限定识别区域」参数', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    // 初始为截图模式，无 OCR 参数
+    expect(wrapper.text()).not.toContain('限定识别区域')
+
+    const ocrBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!
+    await ocrBtn.trigger('click')
+    await nextTick()
+
+    // 参数面板出现限定识别区域选项
+    expect(wrapper.text()).toContain('限定识别区域')
+    // 未勾选时不显示区域坐标参数
+    expect(wrapper.text()).not.toContain('宽度')
+    expect(wrapper.text()).not.toContain('高度')
+  })
+
+  it('OCR 执行：向 ocr_on_device 透传勾选设备，默认 region 为 null', async () => {
+    pushSelectedDevice()
+    const ocrMock = mockOcrApi()
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    // 全屏识别：region 为 null，设备 id 透传
+    expect(ocrMock).toHaveBeenCalledWith('dev_1', null)
+  })
+
+  it('OCR 执行：勾选限定区域后向 ocr_on_device 透传 region', async () => {
+    pushSelectedDevice()
+    const ocrMock = mockOcrApi()
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!.trigger('click')
+    await nextTick()
+    // 勾选限定识别区域（按文本定位，避免命中「放大镜」checkbox）
+    const regionCheckbox = wrapper.findAll('.el-checkbox').find(c => c.text().includes('限定识别区域'))!
+    await regionCheckbox.find('input').setValue(true)
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    // 默认参数 x/y/width/height = 0/0/100/100 换算为 region 对象
+    expect(ocrMock).toHaveBeenCalledWith('dev_1', { x: 0, y: 0, w: 100, h: 100 })
+  })
+
+  it('OCR 圈选：canvas 拖拽后自动勾选限定识别区域', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('OCR'))!.trigger('click')
+    await nextTick()
+
+    // 选中图片后渲染圈选 overlay（jsdom 中 getBoundingClientRect 为全 0、zoom=1，clientX/Y 即图片坐标）
+    const overlay = wrapper.find('.crop-overlay')
+    expect(overlay.exists()).toBe(true)
+
+    // 定位「限定识别区域」checkbox（避免命中「放大镜」checkbox）
+    const regionCheckbox = () => wrapper.findAll('.el-checkbox').find(c => c.text().includes('限定识别区域'))!
+
+    // 初始未勾选
+    expect(regionCheckbox().classes()).not.toContain('is-checked')
+
+    // 拖拽圈选 (10,10) → (60,60)
+    await overlay.trigger('mousedown', { clientX: 10, clientY: 10, button: 0 })
+    await overlay.trigger('mousemove', { clientX: 60, clientY: 60, button: 0 })
+    await overlay.trigger('mouseup')
+    await nextTick()
+
+    // 圈选完成自动勾选限定识别区域，并显示区域坐标参数
+    expect(regionCheckbox().classes()).toContain('is-checked')
+    expect(wrapper.text()).toContain('宽度')
+    expect(wrapper.text()).toContain('高度')
   })
 })

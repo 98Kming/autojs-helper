@@ -98,6 +98,7 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
                         {"text": "你好", "confidence": 0.98,
                          "bounds": {"left": 100, "top": 200, "right": 300, "bottom": 260}},
                     ],
+                    "error": None,  # 与设备端 handleOcr 成功响应一致
                 }).encode("utf-8")
             else:
                 data = json.dumps({
