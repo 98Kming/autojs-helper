@@ -1407,8 +1407,8 @@ function onCropMouseLeave() {
 function drawCropOverlay() {
   const canvas = cropCanvasRef.value
   if (!canvas || !selectedImage.value) return
-  // OCR 模式未启用限定区域时不绘制选框（重设宽高清空旧选框，避免残留）
-  if (activeFn.value === 'ocr' && !params.ocr.regionEnabled) {
+  // OCR 模式未启用限定区域时不绘制选框（拖拽中除外，圈选过程需要实时反馈）
+  if (activeFn.value === 'ocr' && !params.ocr.regionEnabled && !isCropping.value) {
     canvas.width = canvas.width
     return
   }
