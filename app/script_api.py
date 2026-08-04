@@ -283,3 +283,34 @@ class ScriptAPI:
                 "matchCount": 0,
                 "error": str(e),
             }
+
+    def ocr_on_device(self, device_id: str, region: dict | None = None,
+                      timeout: float = 30.0) -> dict:
+        """在设备屏幕上执行 OCR 文字识别
+
+        Args:
+            device_id: 设备 ID
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏
+            timeout: 超时秒数
+
+        Returns:
+            dict: {"device_id", "success", "texts", "error"}
+        """
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+        try:
+            resp = conn.ocr(region=region, timeout=timeout)
+            return {
+                "device_id": device_id,
+                "success": resp.get("success", False),
+                "texts": resp.get("texts", []),
+                "error": resp.get("error"),
+            }
+        except ConnectionError as e:
+            return {
+                "device_id": device_id,
+                "success": False,
+                "texts": [],
+                "error": str(e),
+            }

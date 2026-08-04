@@ -197,6 +197,31 @@ class TestCodeExec:
         assert result["matchCount"] == 1
         assert result["matches"][0]["x"] == 100
 
+    def test_ocr_on_device_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.ocr_on_device("nonexistent")
+
+    def test_ocr_on_device_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = api.ocr_on_device("dev1", region)
+        assert result["device_id"] == "dev1"
+        assert result["success"] is True
+        assert result["texts"][0]["text"] == "识别文字"
+        assert result["error"] is None
+
+    def test_ocr_on_device_connection_error(self, api, mock_server):
+        """连接错误时返回错误 dict 而非抛异常"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        # 指向一个未监听的端口制造连接失败
+        api.add_device_connection("dev2", "127.0.0.1", 1)
+        result = api.ocr_on_device("dev2", {"x": 0, "y": 0, "w": 1, "h": 1})
+        assert result["success"] is False
+        assert result["texts"] == []
+        assert result["error"] is not None
+
 
 # --- Mock HTTP Server ---
 
@@ -236,6 +261,18 @@ def mock_server():
                     "success": True,
                     "matches": [{"x": 100, "y": 200, "similarity": 0.95}],
                     "matchCount": 1,
+                }).encode()
+                self._send_json(200, data)
+            elif self.path == "/ocr":
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                req = json.loads(body)
+                assert req == {"region": {"x": 1, "y": 2, "w": 3, "h": 4}}
+                data = json.dumps({
+                    "success": True,
+                    "texts": [
+                        {"text": "识别文字", "confidence": 0.9,
+                         "bounds": {"left": 1, "top": 2, "right": 3, "bottom": 4}},
+                    ],
                 }).encode()
                 self._send_json(200, data)
             else:
