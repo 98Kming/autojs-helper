@@ -216,9 +216,36 @@ function handleFindImage(outputStream, body) {
             return;
         }
         var threshold = params.threshold || 0.7;
+        // 缩放：只允许 0 < scale <= 1（只缩不放），无效值按 1.0（不缩放）处理
+        var scale = params.scale || 1.0;
+        if (scale <= 0 || scale > 1) scale = 1.0;
+        var scaleTarget = params.scaleTarget || "template";
+
+        var restoreCoords = false;
+        if (scaleTarget === "screen" && scale < 1.0) {
+            var scaledScreen = images.scale(screen, scale, scale);
+            screen.recycle();
+            screen = scaledScreen;
+            restoreCoords = true;
+        } else if (scaleTarget === "template" && scale < 1.0) {
+            var scaledTemplate = images.scale(template, scale, scale);
+            template.recycle();
+            template = scaledTemplate;
+        }
+
         var options = { threshold: threshold };
         if (params.region) {
-            options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
+            // 缩放截图时 region 同步缩放，否则搜索区域在缩小后的截图上错位
+            if (restoreCoords) {
+                options.region = [
+                    Math.round(params.region.x * scale),
+                    Math.round(params.region.y * scale),
+                    Math.round(params.region.w * scale),
+                    Math.round(params.region.h * scale)
+                ];
+            } else {
+                options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
+            }
         }
         var result = images.matchTemplate(screen, template, options);
         screen.recycle();
@@ -227,9 +254,12 @@ function handleFindImage(outputStream, body) {
         var matches = [];
         if (result && result.matches) {
             for (var i = 0; i < result.matches.length; i++) {
+                var px = result.matches[i].point.x;
+                var py = result.matches[i].point.y;
                 matches.push({
-                    x: result.matches[i].point.x,
-                    y: result.matches[i].point.y,
+                    // 缩放截图时坐标还原到真实屏幕坐标
+                    x: restoreCoords ? Math.round(px / scale) : px,
+                    y: restoreCoords ? Math.round(py / scale) : py,
                     similarity: result.matches[i].similarity,
                 });
             }
