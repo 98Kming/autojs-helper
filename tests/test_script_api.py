@@ -196,6 +196,9 @@ class TestCodeExec:
         assert result["success"]
         assert result["matchCount"] == 1
         assert result["matches"][0]["x"] == 100
+        req = mock_server[2].RequestHandlerClass.find_log[-1]
+        assert req["scale"] == 1.0
+        assert req["scaleTarget"] == "template"
 
     def test_find_image_on_device_forwards_scale(self, api, mock_server, image_api):
         """scale/scale_target 应透传到设备端请求体"""
