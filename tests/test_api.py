@@ -150,6 +150,7 @@ def mock_server():
     MockAutoJSHandler.script_log.clear()
     MockAutoJSHandler.ocr_status = 200
     MockAutoJSHandler.ocr_log.clear()
+    MockAutoJSHandler.find_log.clear()
 
     server = HTTPServer(("127.0.0.1", 0), MockAutoJSHandler)
     t = threading.Thread(target=server.serve_forever, daemon=True)
