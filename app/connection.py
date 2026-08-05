@@ -208,13 +208,16 @@ class DeviceConnection:
             raise ConnectionError(f"screenshot 失败: {e}") from e
 
     def find_image(self, template_base64: str, threshold: float = 0.7,
-                   region: dict | None = None, timeout: float = 30.0) -> dict:
+                   region: dict | None = None, timeout: float = 30.0,
+                   scale: float = 1.0, scale_target: str = "template") -> dict:
         """POST /find-image 在设备屏幕上匹配模板图片
 
         Args:
             template_base64: 模板图片的 base64 编码
             threshold: 匹配阈值 (0~1)
             region: 可选搜索区域 {x, y, w, h}
+            scale: 缩放比例 0.01~1.0（1.0 不缩放，只缩不放）
+            scale_target: 缩放对象 "template"（模板图）/ "screen"（屏幕截图）
             timeout: 超时秒数
 
         Returns:
@@ -224,7 +227,10 @@ class DeviceConnection:
             ConnectionError
         """
         url = f"{self.base_url}/find-image"
-        body_dict = {"image": template_base64, "threshold": threshold}
+        body_dict = {
+            "image": template_base64, "threshold": threshold,
+            "scale": scale, "scaleTarget": scale_target,
+        }
         if region:
             body_dict["region"] = region
         body = json.dumps(body_dict).encode("utf-8")

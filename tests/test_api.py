@@ -42,6 +42,7 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
     script_log: list = []  # 记录收到的 script
     ocr_status: int = 200
     ocr_log: list = []  # 记录收到的请求体
+    find_log: list = []  # 记录收到的 /find-image 请求体
 
     def do_GET(self):
         if self.path == "/ping":
@@ -79,6 +80,7 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             req = json.loads(body)
             assert "image" in req
+            type(self).find_log.append(req)
             data = json.dumps({
                 "success": True,
                 "matches": [
@@ -708,3 +710,29 @@ class TestDeviceAPI:
         assert api.list_devices() == [d]
         api.remove_device(d["id"])
         assert api.list_devices() == []
+
+
+# ===== find_image scale 参数透传测试 =====
+
+class TestFindImageScale:
+    """find_image scale/scaleTarget 参数透传"""
+
+    def test_find_image_forwards_scale_params(self, mock_server):
+        """scale/scaleTarget 应写入请求体"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        result = conn.find_image(b64, threshold=0.8, scale=0.5, scale_target="screen")
+        assert result["success"]
+        req = MockAutoJSHandler.find_log[-1]
+        assert req["scale"] == 0.5
+        assert req["scaleTarget"] == "screen"
+
+    def test_find_image_defaults(self, mock_server):
+        """缺省时请求体含 scale=1.0、scaleTarget=template"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.find_image("b64data")
+        req = MockAutoJSHandler.find_log[-1]
+        assert req["scale"] == 1.0
+        assert req["scaleTarget"] == "template"
