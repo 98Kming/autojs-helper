@@ -229,7 +229,9 @@ class ScriptAPI:
     def find_image_on_device(self, device_id: str, img_id: str,
                               threshold: float = 0.7,
                               region: dict | None = None,
-                              image_api: ImageAPI | None = None) -> dict:
+                              image_api: ImageAPI | None = None,
+                              scale: float = 1.0,
+                              scale_target: str = "template") -> dict:
         """将本地图片作为模板发送到设备进行匹配
 
         Args:
@@ -238,6 +240,8 @@ class ScriptAPI:
             threshold: 匹配阈值
             region: 可选搜索区域
             image_api: ImageAPI 实例（用于读取图片数据）
+            scale: 缩放比例 0.01~1.0（1.0 不缩放，只缩不放）
+            scale_target: 缩放对象 "template"（模板图）/ "screen"（屏幕截图）
 
         Returns:
             dict: {"device_id", "success", "matches", "matchCount", "error"}
@@ -266,7 +270,8 @@ class ScriptAPI:
         b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
 
         try:
-            resp = conn.find_image(b64, threshold=threshold, region=region)
+            resp = conn.find_image(b64, threshold=threshold, region=region,
+                                   scale=scale, scale_target=scale_target)
             matches = resp.get("matches", [])
             return {
                 "device_id": device_id,

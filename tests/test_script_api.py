@@ -197,6 +197,29 @@ class TestCodeExec:
         assert result["matchCount"] == 1
         assert result["matches"][0]["x"] == 100
 
+    def test_find_image_on_device_forwards_scale(self, api, mock_server, image_api):
+        """scale/scale_target 应透传到设备端请求体"""
+        host, port, _ = mock_server
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("template.png", b64)
+
+        api.add_device_connection("dev1", host, port)
+        result = api.find_image_on_device("dev1", "template.png", threshold=0.8,
+                                          scale=0.5, scale_target="screen",
+                                          image_api=image_api)
+        assert result["success"]
+        req = mock_server[2].RequestHandlerClass.find_log[-1]
+        assert req["scale"] == 0.5
+        assert req["scaleTarget"] == "screen"
+
     def test_ocr_on_device_device_not_found(self, api):
         with pytest.raises(ValueError, match="设备不在线或不存在"):
             api.ocr_on_device("nonexistent")
@@ -241,6 +264,8 @@ def mock_server():
     from http.server import HTTPServer, BaseHTTPRequestHandler
 
     class Handler(BaseHTTPRequestHandler):
+        find_log: list = []  # 记录收到的 /find-image 请求体
+
         def do_GET(self):
             if self.path == "/ping":
                 self._send_json(200, json.dumps({"status": "ok"}).encode())
@@ -268,6 +293,7 @@ def mock_server():
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 req = json.loads(body)
                 assert "image" in req
+                type(self).find_log.append(req)
                 data = json.dumps({
                     "success": True,
                     "matches": [{"x": 100, "y": 200, "similarity": 0.95}],
