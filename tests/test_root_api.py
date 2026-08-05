@@ -192,8 +192,9 @@ class TestRootAPIFindImage:
             "error": None,
         })
         region = {"x": 1, "y": 2, "w": 3, "h": 4}
-        root_api.find_image_on_device("dev1", "template.png", threshold=0.8,
-                                      region=region, scale=0.5, scale_target="screen")
+        result = root_api.find_image_on_device("dev1", "template.png", threshold=0.8,
+                                               region=region, scale=0.5, scale_target="screen")
+        assert result["success"] is True
         root_api._script.find_image_on_device.assert_called_once_with(
             "dev1", "template.png", threshold=0.8, region=region,
             scale=0.5, scale_target="screen", image_api=mock.ANY)
