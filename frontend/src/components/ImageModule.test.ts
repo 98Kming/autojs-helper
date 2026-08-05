@@ -5,6 +5,8 @@ import ImageModule from './ImageModule.vue'
 import { useDevices } from '@/composables/useDevices'
 
 beforeEach(() => {
+  // useDevices 为模块级单例，重置共享设备列表避免跨测试累积
+  useDevices().devices.value = []
   ;(window as any).pywebview = {
     api: {
       list_images: vi.fn().mockResolvedValue([
@@ -285,7 +287,7 @@ describe('ImageModule - 识图缩放', () => {
     await wrapper.findAll('.fn-btn').find(b => b.text().includes('识图'))!.trigger('click')
     await nextTick()
 
-    // 缩放比例 100% 时缩放入参被禁用（100% 不缩放，缩放对象无意义），先按 ArrowLeft 调低比例（step=5）
+    // 缩放比例 100% 时缩放入参被禁用（100% 不缩放，缩放对象无意义），先按 ArrowLeft 调低比例（step=1）
     const scaleSlider = wrapper.findAll('.el-slider')[1]
     await scaleSlider.find('.el-slider__button').trigger('focus')
     await scaleSlider.find('.el-slider__button').trigger('keydown', { key: 'ArrowLeft' })
@@ -296,6 +298,6 @@ describe('ImageModule - 识图缩放', () => {
     await wrapper.find('.exec-btn').trigger('click')
     await flushPromises()
 
-    expect(findMock).toHaveBeenCalledWith('dev_1', '1', 0.9, null, 0.96, 'screen')
+    expect(findMock).toHaveBeenCalledWith('dev_1', '1', 0.9, null, 0.99, 'screen')
   })
 })

@@ -284,14 +284,14 @@
               <div class="param-group">
                 <label class="param-label">缩放入参</label>
                 <el-radio-group v-model="params.recognize.scaleTarget" size="small"
-                  :disabled="params.recognize.scale >= 100">
+                  :disabled="params.recognize.scale === 100">
                   <el-radio value="template">模板图</el-radio>
                   <el-radio value="screen">屏幕截图</el-radio>
                 </el-radio-group>
               </div>
               <div class="param-group">
                 <label class="param-label">缩放比例 {{ params.recognize.scale }}%</label>
-                <el-slider v-model="params.recognize.scale" :min="1" :max="100" :step="5" size="small" />
+                <el-slider v-model="params.recognize.scale" :min="1" :max="100" :step="1" size="small" />
               </div>
               <div class="param-group">
                 <el-collapse accordion v-model="recognizeRegionOpen">
