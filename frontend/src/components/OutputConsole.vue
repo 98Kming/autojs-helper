@@ -164,6 +164,7 @@ function doClear() {
   border-radius: 4px;
   white-space: pre-wrap;
   word-break: break-all;
+  user-select: text;
 }
 
 .entry-content.error {
