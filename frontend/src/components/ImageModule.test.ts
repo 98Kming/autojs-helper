@@ -21,6 +21,7 @@ beforeEach(() => {
       binary_image: vi.fn(),
       save_image: vi.fn().mockResolvedValue({ success: true }),
       screenshot_multi: vi.fn().mockResolvedValue([]),
+      find_image_on_device: vi.fn(),
     },
   }
 })
@@ -105,17 +106,17 @@ describe('ImageModule - 表格自适应高度', () => {
   })
 })
 
-describe('ImageModule - OCR 功能', () => {
-  /** 注入一台已勾选设备到 useDevices 共享状态，供 OCR 执行使用 */
-  function pushSelectedDevice() {
-    const { devices } = useDevices()
-    devices.value.push({
-      id: 'dev_1', name: 'dev1', ip: '127.0.0.1', port: 5037, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    })
-  }
+/** 注入一台已勾选设备到 useDevices 共享状态，供识图/OCR 执行使用 */
+function pushSelectedDevice() {
+  const { devices } = useDevices()
+  devices.value.push({
+    id: 'dev_1', name: 'dev1', ip: '127.0.0.1', port: 5037, status: 'online',
+    latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+    reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+  })
+}
 
+describe('ImageModule - OCR 功能', () => {
   /** mock ocr_on_device，返回带文本的识别结果（含识别截图字段） */
   function mockOcrApi() {
     const ocrMock = vi.fn().mockResolvedValue({
@@ -232,4 +233,69 @@ describe('ImageModule - OCR 功能', () => {
     expect(wrapper.text()).toContain('高度')
   })
 
+})
+
+describe('ImageModule - 识图缩放', () => {
+  function mockFindImageApi() {
+    const findMock = vi.fn().mockResolvedValue({
+      device_id: 'dev_1', success: true,
+      matches: [{ x: 10, y: 20, similarity: 0.95 }], matchCount: 1,
+    })
+    ;(window as any).pywebview.api.find_image_on_device = findMock
+    return findMock
+  }
+
+  it('点击识图按钮显示缩放入参', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const recognizeBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('识图'))!
+    await recognizeBtn.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('缩放入参')
+    expect(wrapper.text()).toContain('缩放比例')
+  })
+
+  it('识图执行：默认透传 scale=1、scaleTarget=template', async () => {
+    pushSelectedDevice()
+    const findMock = mockFindImageApi()
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('识图'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    expect(findMock).toHaveBeenCalledWith('dev_1', '1', 0.9, null, 1, 'template')
+  })
+
+  it('识图执行：选择屏幕截图后透传 scaleTarget=screen', async () => {
+    pushSelectedDevice()
+    const findMock = mockFindImageApi()
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('识图'))!.trigger('click')
+    await nextTick()
+
+    // 缩放比例 100% 时缩放入参被禁用（100% 不缩放，缩放对象无意义），先按 ArrowLeft 调低比例（step=5）
+    const scaleSlider = wrapper.findAll('.el-slider')[1]
+    await scaleSlider.find('.el-slider__button').trigger('focus')
+    await scaleSlider.find('.el-slider__button').trigger('keydown', { key: 'ArrowLeft' })
+    await nextTick()
+
+    const screenRadio = wrapper.findAll('.el-radio').find(r => r.text().includes('屏幕截图'))!
+    await screenRadio.trigger('click')
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    expect(findMock).toHaveBeenCalledWith('dev_1', '1', 0.9, null, 0.96, 'screen')
+  })
 })

@@ -69,7 +69,7 @@ declare global {
         adaptive_threshold: (img_id: string, method: string, type: string, maxval: number, block: number, c: number, filename?: string) => Promise<{
           success: boolean; filename?: string; id?: string; reason?: string
         }>
-        find_image_on_device: (device_id: string, img_id: string, threshold?: number, region?: { x: number; y: number; w: number; h: number } | null) => Promise<{
+        find_image_on_device: (device_id: string, img_id: string, threshold?: number, region?: { x: number; y: number; w: number; h: number } | null, scale?: number, scaleTarget?: "template" | "screen") => Promise<{
           device_id: string; success: boolean; matches?: { x: number; y: number; similarity: number }[]; matchCount?: number; error?: string | null
         }>
         ocr_on_device: (device_id: string, region?: { x: number; y: number; w: number; h: number } | null, image_base64?: string | null) => Promise<{

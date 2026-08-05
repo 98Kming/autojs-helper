@@ -282,6 +282,18 @@
                 <el-slider v-model="params.recognize.threshold" :min="0" :max="1" :step="0.05" size="small" />
               </div>
               <div class="param-group">
+                <label class="param-label">缩放入参</label>
+                <el-radio-group v-model="params.recognize.scaleTarget" size="small"
+                  :disabled="params.recognize.scale >= 100">
+                  <el-radio value="template">模板图</el-radio>
+                  <el-radio value="screen">屏幕截图</el-radio>
+                </el-radio-group>
+              </div>
+              <div class="param-group">
+                <label class="param-label">缩放比例 {{ params.recognize.scale }}%</label>
+                <el-slider v-model="params.recognize.scale" :min="1" :max="100" :step="5" size="small" />
+              </div>
+              <div class="param-group">
                 <el-collapse accordion v-model="recognizeRegionOpen">
                   <el-collapse-item title="限定搜索区域" name="region">
                     <div class="param-row" style="margin-bottom: 6px;">
@@ -474,6 +486,8 @@ const params = reactive({
     regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
     region_x2: 100, region_y2: 100,
     regionMode: 'xywh',
+    scale: 100,
+    scaleTarget: 'template',
     filename: ''
   },
   colorPicker: { filename: '' },
@@ -1302,7 +1316,7 @@ async function executeFindImage() {
 
   try {
     const results = await Promise.all(ids.map(device_id =>
-      api.find_image_on_device(device_id, imgId, p.threshold, region)
+      api.find_image_on_device(device_id, imgId, p.threshold, region, p.scale / 100, p.scaleTarget as 'template' | 'screen')
     ))
     recognizeResults.value = results.map(r => ({
       device_id: r.device_id,
