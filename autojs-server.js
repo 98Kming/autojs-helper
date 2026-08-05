@@ -240,8 +240,8 @@ function handleFindImage(outputStream, body) {
                 options.region = [
                     Math.round(params.region.x * scale),
                     Math.round(params.region.y * scale),
-                    Math.round(params.region.w * scale),
-                    Math.round(params.region.h * scale)
+                    Math.max(1, Math.round(params.region.w * scale)),
+                    Math.max(1, Math.round(params.region.h * scale))
                 ];
             } else {
                 options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
