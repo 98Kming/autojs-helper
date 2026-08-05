@@ -82,7 +82,7 @@ scaleTarget: 'template',
 ```
 缩放入参
   [模板图] [屏幕截图]   ← el-radio-group 绑定 scaleTarget
-  缩放比例 100%         ← el-slider 1%~100%，step 5，绑定 scale
+  缩放比例 100%         ← el-slider 1%~100%，step 1，绑定 scale
 ```
 
 - `scale === 100`（不缩放）时禁用 radio-group（缩放对象无意义）
