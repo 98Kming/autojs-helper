@@ -177,3 +177,34 @@ class TestRootAPIOCR:
         })
         root_api.ocr_on_device("dev1", None, "fake_img_b64")
         root_api._script.ocr_on_device.assert_called_once_with("dev1", None, "fake_img_b64")
+
+
+class TestRootAPIFindImage:
+    """find_image_on_device 转发层测试"""
+
+    def test_find_image_on_device_forwards_scale(self, root_api):
+        """scale/scale_target 应透传到 ScriptAPI.find_image_on_device
+
+        转发层最容易遗漏参数——签名或调用处不一致会导致静默失败。
+        """
+        root_api._script.find_image_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True, "matches": [], "matchCount": 0,
+            "error": None,
+        })
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        root_api.find_image_on_device("dev1", "template.png", threshold=0.8,
+                                      region=region, scale=0.5, scale_target="screen")
+        root_api._script.find_image_on_device.assert_called_once_with(
+            "dev1", "template.png", threshold=0.8, region=region,
+            scale=0.5, scale_target="screen", image_api=mock.ANY)
+
+    def test_find_image_on_device_defaults(self, root_api):
+        """缺省时透传默认值"""
+        root_api._script.find_image_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False, "matches": [], "matchCount": 0,
+            "error": "x",
+        })
+        root_api.find_image_on_device("dev1", "template.png")
+        root_api._script.find_image_on_device.assert_called_once_with(
+            "dev1", "template.png", threshold=0.7, region=None,
+            scale=1.0, scale_target="template", image_api=mock.ANY)

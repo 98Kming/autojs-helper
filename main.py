@@ -124,9 +124,12 @@ class _RootAPI:
 
     def find_image_on_device(self, device_id: str, img_id: str,
                               threshold: float = 0.7,
-                              region: dict | None = None) -> dict:
+                              region: dict | None = None,
+                              scale: float = 1.0,
+                              scale_target: str = "template") -> dict:
         return self._script.find_image_on_device(device_id, img_id, threshold=threshold,
-                                                  region=region, image_api=self._image)
+                                                  region=region, image_api=self._image,
+                                                  scale=scale, scale_target=scale_target)
 
     def ocr_on_device(self, device_id: str, region: dict | None = None,
                       image_base64: str | None = None) -> dict:
