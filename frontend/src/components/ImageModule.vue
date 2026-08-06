@@ -69,7 +69,7 @@
           @dblclick="resetView"
           draggable="false"
         />
-        <canvas v-if="activeFn === 'binary' && selectedImage"
+        <canvas v-if="(activeFn === 'binary' || activeFn === 'interval') && selectedImage"
           ref="binaryPreviewCanvasRef"
           class="binary-preview"
           :style="imgStyle" />
@@ -303,6 +303,33 @@
               </div>
             </template>
 
+            <!-- 色差二值化 images.interval(img, color, interval) -->
+            <template v-if="activeFn === 'interval'">
+              <div class="param-group">
+                <label class="param-label">中心颜色</label>
+                <div class="color-input-row">
+                  <el-color-picker v-model="params.interval.color" size="small" />
+                  <el-button size="small" @click="startPickColor('color')">吸取中心色</el-button>
+                </div>
+              </div>
+              <div class="param-row">
+                <div class="param-group" style="flex: 1;">
+                  <label class="param-label">容差 {{ params.interval.interval_value }}</label>
+                  <el-slider v-model="params.interval.interval_value" :min="0" :max="255" size="small" />
+                </div>
+                <div class="param-group" style="width: 110px;">
+                  <label class="param-label">精确值</label>
+                  <el-input-number v-model="params.interval.interval_value" :min="0" :max="255" :precision="0" size="small" controls-position="right" />
+                </div>
+              </div>
+              <div v-if="params.interval.pickTarget" class="param-group">
+                <label class="param-label">点击图片吸取中心色...</label>
+              </div>
+              <div class="param-group">
+                <label class="param-label">说明：以中心颜色 ± 容差的范围变白，其余变黑</label>
+              </div>
+            </template>
+
             <!-- 识图 images.findImage(img, template[, options]) -->
             <template v-if="activeFn === 'recognize'">
               <div class="param-group">
@@ -448,7 +475,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
-import { parseHex, applyInRangeToPixelData } from '@/utils/imageRange'
+import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
 import { Download, Edit, Delete } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
 
@@ -500,6 +527,7 @@ const functions = [
   { key: 'threshold', label: '阈值化', icon: '⬛' },
   { key: 'adaptive', label: '自适应阈值化', icon: '🔲' },
   { key: 'binary', label: '二值化', icon: '▣' },
+  { key: 'interval', label: '色差二值化', icon: '🎯' },
   { key: 'recognize', label: '识图', icon: '👁️' },
   { key: 'ocr', label: 'OCR识别', icon: '🔤' },
   { key: 'color-picker', label: '取色', icon: '🎨' },
@@ -512,6 +540,7 @@ const params = reactive({
   threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
   adaptive: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
   binary: { lower: '#000000', upper: '#ffffff', pickTarget: null as 'lower' | 'upper' | null, filename: '' },
+  interval: { color: '#888888', interval_value: 16, pickTarget: null as 'color' | null, filename: '' },
   recognize: {
     threshold: 0.9,
     regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
@@ -569,6 +598,9 @@ function updateSuggestedFilename() {
   } else if (fn === 'binary' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.binary.filename = `${base}_binary.png`
+  } else if (fn === 'interval' && selectedImage.value) {
+    const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
+    params.interval.filename = `${base}_interval.png`
   } else if (fn === 'color-picker' && selectedImage.value) {
     // 取色不需要生成文件名
   }
@@ -687,23 +719,34 @@ function createSample() {
   })
 }
 
-// ---- 二值化吸取颜色 ----
-function startPickColor(target: 'lower' | 'upper') {
+// ---- 二值化/色差二值化吸取颜色 ----
+function startPickColor(target: 'lower' | 'upper' | 'color') {
   if (!selectedImage.value) { ElMessage.warning('请先选择一张图片'); return }
-  params.binary.pickTarget = target
+  if (activeFn.value === 'binary') {
+    if (target === 'color') return
+    params.binary.pickTarget = target
+  } else if (activeFn.value === 'interval') {
+    params.interval.pickTarget = 'color'
+  }
 }
 
-function pickColorForBinary() {
+function pickColorToParams() {
   if (!mouseOnImage.value || !sourceCanvas) return
-  const { x, y } = cursorPixel.value
-  const px = readPixel(x, y)
+  const px = readPixel(cursorPixel.value.x, cursorPixel.value.y)
   if (!px) return
-  const hex = px.hex
-  const target = params.binary.pickTarget
-  if (target === 'lower') params.binary.lower = hex
-  else params.binary.upper = hex
-  params.binary.pickTarget = null
-  ElMessage.success(`已吸取${target === 'lower' ? '下界' : '上界'}颜色: ${hex}`)
+  let targetLabel = ''
+  if (activeFn.value === 'binary') {
+    const t = params.binary.pickTarget
+    if (t === 'lower') params.binary.lower = px.hex
+    else if (t === 'upper') params.binary.upper = px.hex
+    params.binary.pickTarget = null
+    targetLabel = t === 'lower' ? '下界' : '上界'
+  } else if (activeFn.value === 'interval') {
+    params.interval.color = px.hex
+    params.interval.pickTarget = null
+    targetLabel = '中心色'
+  }
+  ElMessage.success(`已吸取${targetLabel}颜色: ${px.hex}`)
 }
 
 function clearSamples() {
@@ -773,7 +816,7 @@ function buildSourceCanvas(img: ImageItem) {
     sourceCanvas.height = image.height
     const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0)
-    if (activeFn.value === 'binary') {
+    if (activeFn.value === 'binary' || activeFn.value === 'interval') {
       applyBinaryPreview()
     }
   }
@@ -862,8 +905,9 @@ function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
   // 取色模式不启动拖拽
   if (activeFn.value === 'color-picker') return
-  // 二值化吸取模式不启动拖拽
-  if (activeFn.value === 'binary' && params.binary.pickTarget) return
+  // 二值化/色差二值化吸取模式不启动拖拽
+  if ((activeFn.value === 'binary' && params.binary.pickTarget)
+    || (activeFn.value === 'interval' && params.interval.pickTarget)) return
   isDragging.value = true
   dragStartPos.value = { x: e.clientX, y: e.clientY }
   dragStartPan.value = { ...panOffset.value }
@@ -891,8 +935,10 @@ function onMouseUp() {
   // 取色模式：鼠标抬起时采样
   if (activeFn.value === 'color-picker' && mouseOnImage.value) {
     createSample()
-  } else if (activeFn.value === 'binary' && params.binary.pickTarget && mouseOnImage.value) {
-    pickColorForBinary()
+  } else if (mouseOnImage.value && (
+    (activeFn.value === 'binary' && params.binary.pickTarget)
+    || (activeFn.value === 'interval' && params.interval.pickTarget))) {
+    pickColorToParams()
   }
 }
 
@@ -1031,8 +1077,9 @@ watch(() => [params.ocr.x, params.ocr.y, params.ocr.width, params.ocr.height, pa
 
 // 切换功能 → 重置 → 生成建议文件名 → 重绘
 watch(activeFn, (fn) => {
-  // 离开二值化 → 退出吸取模式
+  // 离开二值化/色差二值化 → 退出吸取模式
   params.binary.pickTarget = null
+  params.interval.pickTarget = null
   filenameCustomized.value = false
   updateSuggestedFilename()
   // 离开识图 → 清空结果
@@ -1051,16 +1098,17 @@ watch(activeFn, (fn) => {
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
-  if (fn === 'binary') {
+  if (fn === 'binary' || fn === 'interval') {
     nextTick(() => applyBinaryPreview())
   } else {
     clearBinaryPreview()
   }
 })
 
-// 二值化颜色参数变更 → 重算实时预览
-watch(() => [params.binary.lower, params.binary.upper], () => {
-  if (activeFn.value === 'binary') {
+// 二值化/色差二值化参数变更 → 重算实时预览
+watch(() => [params.binary.lower, params.binary.upper,
+             params.interval.color, params.interval.interval_value], () => {
+  if (activeFn.value === 'binary' || activeFn.value === 'interval') {
     applyBinaryPreview()
   }
 })
@@ -1288,6 +1336,7 @@ async function executeByFunction() {
     case 'threshold': return executeThreshold()
     case 'adaptive': return executeAdaptiveThreshold()
     case 'binary': return executeInRange()
+    case 'interval': return executeInterval()
     case 'recognize': return executeFindImage()
     case 'ocr': return executeOcr()
     case 'color-picker': return // 取色不需要执行
@@ -1397,6 +1446,25 @@ async function executeInRange() {
       ElMessage.error(result.reason || '二值化失败')
     }
   } catch (e) { ElMessage.error('二值化失败: ' + String(e)) }
+}
+
+async function executeInterval() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const p = params.interval
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = p.filename || undefined
+    const result = await api.interval_image(imgId, p.color, p.interval_value, fn)
+    if (result.success) {
+      ElMessage.success('色差二值化成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '色差二值化失败')
+    }
+  } catch (e) { ElMessage.error('色差二值化失败: ' + String(e)) }
 }
 
 async function executeFindImage() {
@@ -1537,13 +1605,25 @@ function onCropMouseLeave() {
   mouseOnImage.value = false
 }
 
-// ---- 二值化实时预览 ----
+// ---- 二值化/色差二值化实时预览 ----
 function applyBinaryPreview() {
-  if (activeFn.value !== 'binary' || !sourceCanvas) return
+  if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
+  if (!sourceCanvas) return
   const canvas = binaryPreviewCanvasRef.value
   if (!canvas) return
-  const lower = parseHex(params.binary.lower)
-  const upper = parseHex(params.binary.upper)
+  let lower: RGB | null = null
+  let upper: RGB | null = null
+  if (activeFn.value === 'binary') {
+    lower = parseHex(params.binary.lower)
+    upper = parseHex(params.binary.upper)
+  } else {
+    const c = parseHex(params.interval.color)
+    if (c) {
+      const range = intervalToRange(c, params.interval.interval_value)
+      lower = range.lower
+      upper = range.upper
+    }
+  }
   if (!lower || !upper) return
   try {
     const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!

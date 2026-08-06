@@ -272,3 +272,77 @@ class TestInRangeImage:
         result = root_api.in_range_image(red_img, "#000000", "#ffffff", filename="custom_binary.png")
         assert result["success"]
         assert result["filename"] == "custom_binary.png"
+
+
+class TestIntervalImage:
+    """interval_image 色差二值化（对应 autox.js images.interval）"""
+
+    @pytest.fixture
+    def red_img(self, image_dir):
+        """纯红图片（BGR=(0,0,255)，hex #ff0000）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        img[:, :] = (0, 0, 255)
+        path = os.path.join(image_dir, "red.png")
+        cv2.imwrite(path, img)
+        return "red.png"
+
+    @pytest.fixture
+    def black_img(self, image_dir):
+        """纯黑图片（hex #000000）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        path = os.path.join(image_dir, "black.png")
+        cv2.imwrite(path, img)
+        return "black.png"
+
+    def _read_result(self, root_api, result):
+        dst = os.path.join(root_api._image._image_dir, result["filename"])
+        return cv2.imread(dst, cv2.IMREAD_GRAYSCALE)
+
+    def test_exact_color_white(self, root_api, red_img):
+        """容差 0 精确匹配中心色 → 全白"""
+        result = root_api.interval_image(red_img, "#ff0000", 0)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_color_mismatch_black(self, root_api, red_img):
+        """容差 0 时中心色不匹配（#ff0100 vs #ff0000）→ 全黑"""
+        result = root_api.interval_image(red_img, "#ff0100", 0)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 0).all()
+
+    def test_interval_covers_color(self, root_api, red_img):
+        """容差 16 覆盖纯红（#ff0000 ∈ [#e00000, #ff1010]）→ 全白"""
+        result = root_api.interval_image(red_img, "#ff0000", 16)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_clamp_lower_boundary(self, root_api, black_img):
+        """#000000 ± 16 下界 clamp 到 0，纯黑像素在范围内 → 全白"""
+        result = root_api.interval_image(black_img, "#000000", 16)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_invalid_color(self, root_api, red_img):
+        """无效颜色 → 明确报错"""
+        result = root_api.interval_image(red_img, "abc", 16)
+        assert not result["success"]
+        assert "无效的颜色值" in result["reason"]
+
+    def test_invalid_interval(self, root_api, red_img):
+        """容差越界（-1、256）→ 明确报错"""
+        for bad in (-1, 256):
+            result = root_api.interval_image(red_img, "#ff0000", bad)
+            assert not result["success"]
+            assert "无效的容差值" in result["reason"]
+
+    def test_default_filename(self, root_api, red_img):
+        """默认文件名含 _interval"""
+        result = root_api.interval_image(red_img, "#ff0000", 16)
+        assert result["success"]
+        assert "_interval" in result["filename"]
+
+    def test_custom_filename(self, root_api, red_img):
+        """自定义 filename 透传"""
+        result = root_api.interval_image(red_img, "#ff0000", 16, filename="custom_interval.png")
+        assert result["success"]
+        assert result["filename"] == "custom_interval.png"

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseHex, applyInRangeToPixelData } from './imageRange'
+import { parseHex, applyInRangeToPixelData, intervalToRange } from './imageRange'
 
 describe('parseHex', () => {
   it('解析 #RRGGBB 为标准 RGB 分量', () => {
@@ -56,5 +56,22 @@ describe('applyInRangeToPixelData', () => {
     const data = makePixelData([10, 20, 30])
     applyInRangeToPixelData(data, { r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 })
     expect(data[3]).toBe(255)
+  })
+})
+
+describe('intervalToRange', () => {
+  it('#888888 ± 16 → [0x78, 0x98]', () => {
+    expect(intervalToRange({ r: 0x88, g: 0x88, b: 0x88 }, 16))
+      .toEqual({ lower: { r: 0x78, g: 0x78, b: 0x78 }, upper: { r: 0x98, g: 0x98, b: 0x98 } })
+  })
+
+  it('下界 clamp 到 0', () => {
+    expect(intervalToRange({ r: 0, g: 0, b: 0 }, 16))
+      .toEqual({ lower: { r: 0, g: 0, b: 0 }, upper: { r: 16, g: 16, b: 16 } })
+  })
+
+  it('上界 clamp 到 255', () => {
+    expect(intervalToRange({ r: 255, g: 255, b: 255 }, 16))
+      .toEqual({ lower: { r: 239, g: 239, b: 239 }, upper: { r: 255, g: 255, b: 255 } })
   })
 })

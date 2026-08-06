@@ -72,6 +72,9 @@ declare global {
         in_range_image: (img_id: string, lower: string, upper: string, filename?: string) => Promise<{
           success: boolean; filename?: string; id?: string; reason?: string
         }>
+        interval_image: (img_id: string, color: string, interval: number, filename?: string) => Promise<{
+          success: boolean; filename?: string; id?: string; reason?: string
+        }>
         find_image_on_device: (device_id: string, img_id: string, threshold?: number, region?: { x: number; y: number; w: number; h: number } | null, scale?: number, scaleTarget?: "template" | "screen") => Promise<{
           device_id: string; success: boolean; matches?: { x: number; y: number; similarity: number }[]; matchCount?: number; error?: string | null
         }>

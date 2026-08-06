@@ -22,6 +22,7 @@ beforeEach(() => {
       threshold_image: vi.fn(),
       adaptive_threshold: vi.fn(),
       in_range_image: vi.fn(),
+      interval_image: vi.fn(),
       save_image: vi.fn().mockResolvedValue({ success: true }),
       screenshot_multi: vi.fn().mockResolvedValue([]),
       find_image_on_device: vi.fn(),
@@ -413,5 +414,54 @@ describe('ImageModule - 二值化实时预览', () => {
     await nextTick()
 
     expect(wrapper.find('.binary-preview').exists()).toBe(false)
+  })
+})
+
+describe('ImageModule - 色差二值化', () => {
+  it('按钮存在，点击后显示颜色/容差参数与吸取按钮', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const intervalBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('色差二值化'))!
+    expect(intervalBtn).toBeDefined()
+    await intervalBtn.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('中心颜色')
+    expect(wrapper.text()).toContain('容差')
+    expect(wrapper.text()).toContain('吸取中心色')
+    expect(wrapper.text()).toContain('以中心颜色')
+  })
+
+  it('色差二值化模式显示实时预览 canvas，离开隐藏', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('色差二值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.find('.binary-preview').exists()).toBe(true)
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.binary-preview').exists()).toBe(false)
+  })
+
+  it('执行：向 interval_image 透传中心色与容差', async () => {
+    const intervalMock = vi.fn().mockResolvedValue({ success: true })
+    ;(window as any).pywebview.api.interval_image = intervalMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('色差二值化'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    expect(intervalMock).toHaveBeenCalledWith('1', '#888888', 16, 'a_interval.png')
   })
 })

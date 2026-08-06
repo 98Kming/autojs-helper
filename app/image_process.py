@@ -192,3 +192,25 @@ class ImageProcessAPI:
             return self._save_result(name, result)
         except (ValueError, FileNotFoundError) as e:
             return {"success": False, "reason": str(e)}
+
+    def interval_image(self, img_id: str, color: str, interval: int,
+                       filename: str | None = None) -> dict:
+        """色差二值化: 以 color 为中心，每通道 ±interval 为范围 cv2.inRange
+        (对应 autox.js images.interval)"""
+        try:
+            fpath = self._get_image_path(img_id)
+            img = _imread_unicode(fpath)
+            if img is None:
+                return {"success": False, "reason": "图片加载失败"}
+            bgr = self._parse_color(color)
+            if bgr is None:
+                return {"success": False, "reason": f"无效的颜色值: {color}"}
+            if not isinstance(interval, int) or interval < 0 or interval > 255:
+                return {"success": False, "reason": f"无效的容差值: {interval}"}
+            lower_bgr = tuple(max(0, c - interval) for c in bgr)
+            upper_bgr = tuple(min(255, c + interval) for c in bgr)
+            result = cv2.inRange(img, lower_bgr, upper_bgr)
+            name = filename if filename else f"{os.path.splitext(img_id)[0]}_interval.png"
+            return self._save_result(name, result)
+        except (ValueError, FileNotFoundError) as e:
+            return {"success": False, "reason": str(e)}

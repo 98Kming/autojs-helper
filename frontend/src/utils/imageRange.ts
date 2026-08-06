@@ -38,3 +38,21 @@ export function applyInRangeToPixelData(
     data[i + 3] = 255
   }
 }
+
+// 以 color 为中心、每通道 ±interval 的范围（clamp 到 0-255）
+// 与后端 interval_image 的 clamp 逻辑逐通道一致，保证预览与执行结果相同
+export function intervalToRange(color: RGB, interval: number): { lower: RGB; upper: RGB } {
+  const clamp = (v: number) => Math.max(0, Math.min(255, v))
+  return {
+    lower: {
+      r: clamp(color.r - interval),
+      g: clamp(color.g - interval),
+      b: clamp(color.b - interval),
+    },
+    upper: {
+      r: clamp(color.r + interval),
+      g: clamp(color.g + interval),
+      b: clamp(color.b + interval),
+    },
+  }
+}
