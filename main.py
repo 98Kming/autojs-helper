@@ -122,6 +122,10 @@ class _RootAPI:
                             filename: str | None = None) -> dict:
         return self._image_proc.adaptive_threshold(img_id, method, type, maxval, block, c, filename=filename)
 
+    def in_range_image(self, img_id: str, lower: str, upper: str,
+                       filename: str | None = None) -> dict:
+        return self._image_proc.in_range_image(img_id, lower, upper, filename=filename)
+
     def find_image_on_device(self, device_id: str, img_id: str,
                               threshold: float = 0.7,
                               region: dict | None = None,

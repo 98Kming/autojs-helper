@@ -8,6 +8,8 @@ import os
 import tempfile
 from unittest import mock
 
+import cv2
+import numpy as np
 import pytest
 
 from main import _RootAPI
@@ -209,3 +211,64 @@ class TestRootAPIFindImage:
         root_api._script.find_image_on_device.assert_called_once_with(
             "dev1", "template.png", threshold=0.7, region=None,
             scale=1.0, scale_target="template", image_api=mock.ANY)
+
+
+class TestInRangeImage:
+    """in_range_image 二值化（颜色范围过滤，对应 autox.js images.inRange）"""
+
+    @pytest.fixture
+    def red_img(self, image_dir):
+        """创建一张 10x10 纯红图片（BGR=(0,0,255)）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        img[:, :] = (0, 0, 255)
+        path = os.path.join(image_dir, "red.png")
+        cv2.imwrite(path, img)
+        return "red.png"
+
+    def _read_result(self, root_api, result):
+        """读取结果图（二值图，灰度模式）"""
+        dst = os.path.join(root_api._image._image_dir, result["filename"])
+        return cv2.imread(dst, cv2.IMREAD_GRAYSCALE)
+
+    def test_full_range_all_white(self, root_api, red_img):
+        """全范围 #000000~#ffffff → 全部变白"""
+        result = root_api.in_range_image(red_img, "#000000", "#ffffff")
+        assert result["success"]
+        assert "_binary" in result["filename"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_exact_red_range_white(self, root_api, red_img):
+        """范围恰好等于纯红 → 全部变白"""
+        result = root_api.in_range_image(red_img, "#ff0000", "#ff0000")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_wrong_color_range_black(self, root_api, red_img):
+        """范围不含红色（纯绿）→ 全部变黑"""
+        result = root_api.in_range_image(red_img, "#00ff00", "#00ff00")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 0).all()
+
+    def test_upper_below_lower(self, root_api, red_img):
+        """上界 < 下界 → 明确报错"""
+        result = root_api.in_range_image(red_img, "#ffffff", "#000000")
+        assert not result["success"]
+        assert "下界" in result["reason"]
+
+    def test_invalid_color(self, root_api, red_img):
+        """无效颜色格式 → 明确报错"""
+        result = root_api.in_range_image(red_img, "abc", "#ffffff")
+        assert not result["success"]
+        assert "无效的颜色值" in result["reason"]
+
+    def test_uppercase_hex_equivalent(self, root_api, red_img):
+        """大小写混写 hex 与标准写法等价"""
+        result = root_api.in_range_image(red_img, "#FF0000", "#FF0000")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_custom_filename(self, root_api, red_img):
+        """自定义 filename 透传"""
+        result = root_api.in_range_image(red_img, "#000000", "#ffffff", filename="custom_binary.png")
+        assert result["success"]
+        assert result["filename"] == "custom_binary.png"

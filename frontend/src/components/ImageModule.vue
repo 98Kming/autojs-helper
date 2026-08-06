@@ -243,35 +243,59 @@
               </div>
             </template>
 
-            <!-- 二值化 images.adaptiveThreshold(img, maxValue, adaptiveMethod, thresholdType, blockSize, C) -->
-            <template v-if="activeFn === 'binary'">
+            <!-- 自适应阈值化 images.adaptiveThreshold(img, maxValue, adaptiveMethod, thresholdType, blockSize, C) -->
+            <template v-if="activeFn === 'adaptive'">
               <div class="param-group">
                 <label class="param-label">自适应方法</label>
-                <el-select v-model="params.binary.adaptive_method" size="small">
+                <el-select v-model="params.adaptive.adaptive_method" size="small">
                   <el-option label="均值 (MEAN_C)" value="mean_c" />
                   <el-option label="高斯 (GAUSSIAN_C)" value="gaussian_c" />
                 </el-select>
               </div>
               <div class="param-group">
                 <label class="param-label">阈值类型</label>
-                <el-select v-model="params.binary.threshold_type" size="small">
+                <el-select v-model="params.adaptive.threshold_type" size="small">
                   <el-option label="Binary" value="binary" />
                   <el-option label="Binary Inv" value="binary_inv" />
                 </el-select>
               </div>
               <div class="param-group">
-                <label class="param-label">最大值 {{ params.binary.max_value }}</label>
-                <el-slider v-model="params.binary.max_value" :min="0" :max="255" size="small" />
+                <label class="param-label">最大值 {{ params.adaptive.max_value }}</label>
+                <el-slider v-model="params.adaptive.max_value" :min="0" :max="255" size="small" />
               </div>
               <div class="param-row">
                 <div class="param-group half">
                   <label class="param-label">块大小</label>
-                  <el-input-number v-model="params.binary.block_size" size="small" :min="3" :step="2" controls-position="right" />
+                  <el-input-number v-model="params.adaptive.block_size" size="small" :min="3" :step="2" controls-position="right" />
                 </div>
                 <div class="param-group half">
                   <label class="param-label">C 常数</label>
-                  <el-input-number v-model="params.binary.c_constant" size="small" controls-position="right" />
+                  <el-input-number v-model="params.adaptive.c_constant" size="small" controls-position="right" />
                 </div>
+              </div>
+            </template>
+
+            <!-- 二值化 images.inRange(img, lowerBound, upperBound) -->
+            <template v-if="activeFn === 'binary'">
+              <div class="param-group">
+                <label class="param-label">颜色下界</label>
+                <div class="color-input-row">
+                  <el-color-picker v-model="params.binary.lower" size="small" />
+                  <el-button size="small" @click="startPickColor('lower')">吸取下界</el-button>
+                </div>
+              </div>
+              <div class="param-group">
+                <label class="param-label">颜色上界</label>
+                <div class="color-input-row">
+                  <el-color-picker v-model="params.binary.upper" size="small" />
+                  <el-button size="small" @click="startPickColor('upper')">吸取上界</el-button>
+                </div>
+              </div>
+              <div v-if="params.binary.pickTarget" class="param-group">
+                <label class="param-label">点击图片吸取{{ params.binary.pickTarget === 'lower' ? '下界' : '上界' }}颜色...</label>
+              </div>
+              <div class="param-group">
+                <label class="param-label">说明：颜色范围内变白，范围外变黑</label>
               </div>
             </template>
 
@@ -469,6 +493,7 @@ const functions = [
   { key: 'crop', label: '裁剪', icon: '✂️' },
   { key: 'grayscale', label: '灰度化', icon: '⚫' },
   { key: 'threshold', label: '阈值化', icon: '⬛' },
+  { key: 'adaptive', label: '自适应阈值化', icon: '🔲' },
   { key: 'binary', label: '二值化', icon: '▣' },
   { key: 'recognize', label: '识图', icon: '👁️' },
   { key: 'ocr', label: 'OCR识别', icon: '🔤' },
@@ -480,7 +505,8 @@ const params = reactive({
   ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false },
   grayscale: { filename: '' },
   threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
-  binary: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
+  adaptive: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
+  binary: { lower: '#000000', upper: '#ffffff', pickTarget: null as 'lower' | 'upper' | null, filename: '' },
   recognize: {
     threshold: 0.9,
     regionEnabled: false, region_x: 0, region_y: 0, region_w: 100, region_h: 100,
@@ -532,6 +558,9 @@ function updateSuggestedFilename() {
   } else if (fn === 'threshold' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.threshold.filename = `${base}_threshold.png`
+  } else if (fn === 'adaptive' && selectedImage.value) {
+    const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
+    params.adaptive.filename = `${base}_adaptive.png`
   } else if (fn === 'binary' && selectedImage.value) {
     const base = selectedImage.value.name.replace(/\.(png|jpg|jpeg|bmp|gif|webp)$/i, '')
     params.binary.filename = `${base}_binary.png`
@@ -628,16 +657,49 @@ interface ColorSample {
 const samples = reactive<ColorSample[]>([])
 let sampleIdCounter = 1
 const sampleListRef = ref<HTMLElement | null>(null)
+
+// 读取源图某像素，越界返回 null；hex 统一小写，需要大写时由调用方转换
+function readPixel(x: number, y: number): { r: number; g: number; b: number; hex: string } | null {
+  if (!sourceCanvas) return null
+  if (x < 0 || y < 0 || x >= sourceCanvas.width || y >= sourceCanvas.height) return null
+  const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+  const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+  const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toLowerCase()
+  return { r, g, b, hex }
+}
+
 function createSample() {
   if (!mouseOnImage.value || !sourceCanvas) return
   const { x, y } = cursorPixel.value
-  if (x < 0 || y < 0 || x >= sourceCanvas.width || y >= sourceCanvas.height) return
-  const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
-  const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
-  const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase()
-  const intValue = (r << 16) | (g << 8) | b
-  samples.push({ id: sampleIdCounter++, x, y, hex, intValue, rgb: [r, g, b] })
+  const px = readPixel(x, y)
+  if (!px) return
+  samples.push({
+    id: sampleIdCounter++, x, y,
+    hex: px.hex.toUpperCase(),
+    intValue: (px.r << 16) | (px.g << 8) | px.b,
+    rgb: [px.r, px.g, px.b],
+  })
 }
+
+// ---- 二值化吸取颜色 ----
+function startPickColor(target: 'lower' | 'upper') {
+  if (!selectedImage.value) { ElMessage.warning('请先选择一张图片'); return }
+  params.binary.pickTarget = target
+}
+
+function pickColorForBinary() {
+  if (!mouseOnImage.value || !sourceCanvas) return
+  const { x, y } = cursorPixel.value
+  const px = readPixel(x, y)
+  if (!px) return
+  const hex = px.hex
+  const target = params.binary.pickTarget
+  if (target === 'lower') params.binary.lower = hex
+  else params.binary.upper = hex
+  params.binary.pickTarget = null
+  ElMessage.success(`已吸取${target === 'lower' ? '下界' : '上界'}颜色: ${hex}`)
+}
+
 function clearSamples() {
   samples.length = 0
 }
@@ -791,6 +853,8 @@ function onMouseDown(e: MouseEvent) {
   if (e.button !== 0) return
   // 取色模式不启动拖拽
   if (activeFn.value === 'color-picker') return
+  // 二值化吸取模式不启动拖拽
+  if (activeFn.value === 'binary' && params.binary.pickTarget) return
   isDragging.value = true
   dragStartPos.value = { x: e.clientX, y: e.clientY }
   dragStartPan.value = { ...panOffset.value }
@@ -818,6 +882,8 @@ function onMouseUp() {
   // 取色模式：鼠标抬起时采样
   if (activeFn.value === 'color-picker' && mouseOnImage.value) {
     createSample()
+  } else if (activeFn.value === 'binary' && params.binary.pickTarget && mouseOnImage.value) {
+    pickColorForBinary()
   }
 }
 
@@ -956,6 +1022,8 @@ watch(() => [params.ocr.x, params.ocr.y, params.ocr.width, params.ocr.height, pa
 
 // 切换功能 → 重置 → 生成建议文件名 → 重绘
 watch(activeFn, (fn) => {
+  // 离开二值化 → 退出吸取模式
+  params.binary.pickTarget = null
   filenameCustomized.value = false
   updateSuggestedFilename()
   // 离开识图 → 清空结果
@@ -1197,7 +1265,8 @@ async function executeByFunction() {
     case 'crop': return executeCrop()
     case 'grayscale': return executeGrayscale()
     case 'threshold': return executeThreshold()
-    case 'binary': return executeBinary()
+    case 'adaptive': return executeAdaptiveThreshold()
+    case 'binary': return executeInRange()
     case 'recognize': return executeFindImage()
     case 'ocr': return executeOcr()
     case 'color-picker': return // 取色不需要执行
@@ -1271,7 +1340,26 @@ async function executeThreshold() {
   } catch (e) { ElMessage.error('阈值化失败: ' + String(e)) }
 }
 
-async function executeBinary() {
+async function executeAdaptiveThreshold() {
+  const imgId = getCurrentImageId()
+  if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
+  const p = params.adaptive
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
+  try {
+    const fn = p.filename || undefined
+    const result = await api.adaptive_threshold(imgId, p.adaptive_method, p.threshold_type, p.max_value, p.block_size, p.c_constant, fn)
+    if (result.success) {
+      ElMessage.success('自适应阈值化成功')
+      await refreshImageList()
+      if (images.length > 0) selectedId.value = images[0].id
+    } else {
+      ElMessage.error(result.reason || '自适应阈值化失败')
+    }
+  } catch (e) { ElMessage.error('自适应阈值化失败: ' + String(e)) }
+}
+
+async function executeInRange() {
   const imgId = getCurrentImageId()
   if (!imgId) { ElMessage.warning('请先选择一张图片'); return }
   const p = params.binary
@@ -1279,7 +1367,7 @@ async function executeBinary() {
   if (!api) { ElMessage.info('此功能需要 pywebview 环境'); return }
   try {
     const fn = p.filename || undefined
-    const result = await api.adaptive_threshold(imgId, p.adaptive_method, p.threshold_type, p.max_value, p.block_size, p.c_constant, fn)
+    const result = await api.in_range_image(imgId, p.lower, p.upper, fn)
     if (result.success) {
       ElMessage.success('二值化成功')
       await refreshImageList()
@@ -1956,6 +2044,11 @@ function onTableScroll() {
 .param-group .el-input-number { width: 100%; }
 .param-label { display: block; font-size: 11px; color: var(--el-text-color-secondary); margin-bottom: 4px; }
 .param-row { display: flex; gap: 8px; }
+.color-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 /* 执行区 */
 .exec-area {

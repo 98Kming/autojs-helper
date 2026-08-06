@@ -20,7 +20,8 @@ beforeEach(() => {
       crop_image: vi.fn(),
       grayscale_image: vi.fn(),
       threshold_image: vi.fn(),
-      binary_image: vi.fn(),
+      adaptive_threshold: vi.fn(),
+      in_range_image: vi.fn(),
       save_image: vi.fn().mockResolvedValue({ success: true }),
       screenshot_multi: vi.fn().mockResolvedValue([]),
       find_image_on_device: vi.fn(),
@@ -299,5 +300,86 @@ describe('ImageModule - 识图缩放', () => {
     await flushPromises()
 
     expect(findMock).toHaveBeenCalledWith('dev_1', '1', 0.9, null, 0.99, 'screen')
+  })
+})
+
+describe('ImageModule - 二值化与自适应阈值化', () => {
+  it('二值化按钮存在，点击后显示颜色参数与吸取按钮', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const binaryBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!
+    expect(binaryBtn).toBeDefined()
+    await binaryBtn.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('颜色下界')
+    expect(wrapper.text()).toContain('颜色上界')
+    expect(wrapper.text()).toContain('吸取下界')
+    expect(wrapper.text()).toContain('吸取上界')
+    expect(wrapper.text()).toContain('颜色范围内变白')
+  })
+
+  it('自适应阈值化按钮存在，点击后显示原二值化参数', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const adaptiveBtn = wrapper.findAll('.fn-btn').find(b => b.text().includes('自适应阈值化'))!
+    expect(adaptiveBtn).toBeDefined()
+    await adaptiveBtn.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('自适应方法')
+    expect(wrapper.text()).toContain('块大小')
+    expect(wrapper.text()).toContain('C 常数')
+  })
+
+  it('二值化执行：向 in_range_image 透传下界/上界颜色', async () => {
+    const inRangeMock = vi.fn().mockResolvedValue({ success: true })
+    ;(window as any).pywebview.api.in_range_image = inRangeMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    // 挂载后自动选中第一张图 a.png，建议文件名 a_binary.png 随透传
+    expect(inRangeMock).toHaveBeenCalledWith('1', '#000000', '#ffffff', 'a_binary.png')
+  })
+
+  it('自适应阈值化执行：向 adaptive_threshold 透传原参数', async () => {
+    const adaptiveMock = vi.fn().mockResolvedValue({ success: true })
+    ;(window as any).pywebview.api.adaptive_threshold = adaptiveMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('自适应阈值化'))!.trigger('click')
+    await nextTick()
+    await wrapper.find('.exec-btn').trigger('click')
+    await flushPromises()
+
+    // 挂载后自动选中第一张图 a.png，建议文件名 a_adaptive.png 随透传
+    expect(adaptiveMock).toHaveBeenCalledWith('1', 'mean_c', 'binary', 255, 11, 2, 'a_adaptive.png')
+  })
+
+  it('点击吸取下界后出现提示', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    await wrapper.findAll('button').find(b => b.text().includes('吸取下界'))!.trigger('click')
+    await nextTick()
+
+    expect(wrapper.text()).toContain('点击图片吸取下界颜色')
   })
 })
