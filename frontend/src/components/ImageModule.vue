@@ -69,6 +69,10 @@
           @dblclick="resetView"
           draggable="false"
         />
+        <canvas v-if="activeFn === 'binary' && selectedImage"
+          ref="binaryPreviewCanvasRef"
+          class="binary-preview"
+          :style="imgStyle" />
         <canvas v-show="magnifierEnabled && mouseOnImage"
           ref="magnifierCanvasRef"
           :width="MAGNIFIER_SIZE"
@@ -444,6 +448,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
+import { parseHex, applyInRangeToPixelData } from '@/utils/imageRange'
 import { Download, Edit, Delete } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
 
@@ -588,6 +593,7 @@ const mouseOnImage = ref(false)
 const cursorPixel = ref({ x: 0, y: 0 })
 const cursorColor = ref('#000000')
 const magnifierCanvasRef = ref<HTMLCanvasElement | null>(null)
+const binaryPreviewCanvasRef = ref<HTMLCanvasElement | null>(null)
 const lastMousePos = ref({ x: 0, y: 0 })
 const isDragging = ref(false)
 const dragStartPos = ref({ x: 0, y: 0 })
@@ -765,8 +771,11 @@ function buildSourceCanvas(img: ImageItem) {
     sourceCanvas = document.createElement('canvas')
     sourceCanvas.width = image.width
     sourceCanvas.height = image.height
-    const ctx = sourceCanvas.getContext('2d')!
+    const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0)
+    if (activeFn.value === 'binary') {
+      applyBinaryPreview()
+    }
   }
   image.src = img.dataUrl
 }
@@ -1041,6 +1050,18 @@ watch(activeFn, (fn) => {
     }
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
+  }
+  if (fn === 'binary') {
+    nextTick(() => applyBinaryPreview())
+  } else {
+    clearBinaryPreview()
+  }
+})
+
+// 二值化颜色参数变更 → 重算实时预览
+watch(() => [params.binary.lower, params.binary.upper], () => {
+  if (activeFn.value === 'binary') {
+    applyBinaryPreview()
   }
 })
 
@@ -1516,6 +1537,32 @@ function onCropMouseLeave() {
   mouseOnImage.value = false
 }
 
+// ---- 二值化实时预览 ----
+function applyBinaryPreview() {
+  if (activeFn.value !== 'binary' || !sourceCanvas) return
+  const canvas = binaryPreviewCanvasRef.value
+  if (!canvas) return
+  const lower = parseHex(params.binary.lower)
+  const upper = parseHex(params.binary.upper)
+  if (!lower || !upper) return
+  try {
+    const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+    const imgData = srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+    applyInRangeToPixelData(imgData.data, lower, upper)
+    canvas.width = sourceCanvas.width
+    canvas.height = sourceCanvas.height
+    canvas.getContext('2d')!.putImageData(imgData, 0, 0)
+  } catch (e) {
+    // jsdom 测试环境不支持 getImageData，捕获并告警；生产环境正常
+    console.warn('二值化预览失败', e)
+  }
+}
+
+function clearBinaryPreview() {
+  const canvas = binaryPreviewCanvasRef.value
+  if (canvas) canvas.width = 0
+}
+
 function drawCropOverlay() {
   const canvas = cropCanvasRef.value
   if (!canvas || !selectedImage.value) return
@@ -1971,6 +2018,13 @@ function onTableScroll() {
 .zoom-btn:hover:not(:disabled) { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .zoom-label { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
 .fit-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+.binary-preview {
+  position: absolute; top: 0; left: 0;
+  pointer-events: none; z-index: 4;
+  /* 与 .preview-container img 一致：scale 以左上角为原点，否则缩放时与图片错位 */
+  transform-origin: 0 0;
+}
 
 .crop-overlay {
   position: absolute; top: 0; left: 0;

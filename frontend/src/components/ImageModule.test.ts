@@ -383,3 +383,35 @@ describe('ImageModule - 二值化与自适应阈值化', () => {
     expect(wrapper.text()).toContain('点击图片吸取下界颜色')
   })
 })
+
+describe('ImageModule - 二值化实时预览', () => {
+  it('进入二值化模式显示预览 canvas', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(false)
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    await nextTick() // watch(activeFn) → nextTick(applyBinaryPreview)
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(true)
+  })
+
+  it('离开二值化模式隐藏预览 canvas', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(wrapper.find('.binary-preview').exists()).toBe(true)
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(false)
+  })
+})
