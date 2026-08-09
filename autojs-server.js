@@ -216,9 +216,36 @@ function handleFindImage(outputStream, body) {
             return;
         }
         var threshold = params.threshold || 0.7;
+        // 缩放：只允许 0 < scale <= 1（只缩不放），无效值按 1.0（不缩放）处理
+        var scale = params.scale || 1.0;
+        if (scale <= 0 || scale > 1) scale = 1.0;
+        var scaleTarget = params.scaleTarget || "template";
+
+        var restoreCoords = false;
+        if (scaleTarget === "screen" && scale < 1.0) {
+            var scaledScreen = images.scale(screen, scale, scale);
+            screen.recycle();
+            screen = scaledScreen;
+            restoreCoords = true;
+        } else if (scaleTarget === "template" && scale < 1.0) {
+            var scaledTemplate = images.scale(template, scale, scale);
+            template.recycle();
+            template = scaledTemplate;
+        }
+
         var options = { threshold: threshold };
         if (params.region) {
-            options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
+            // 缩放截图时 region 同步缩放，否则搜索区域在缩小后的截图上错位
+            if (restoreCoords) {
+                options.region = [
+                    Math.round(params.region.x * scale),
+                    Math.round(params.region.y * scale),
+                    Math.max(1, Math.round(params.region.w * scale)),
+                    Math.max(1, Math.round(params.region.h * scale))
+                ];
+            } else {
+                options.region = [params.region.x, params.region.y, params.region.w, params.region.h];
+            }
         }
         var result = images.matchTemplate(screen, template, options);
         screen.recycle();
@@ -227,9 +254,12 @@ function handleFindImage(outputStream, body) {
         var matches = [];
         if (result && result.matches) {
             for (var i = 0; i < result.matches.length; i++) {
+                var px = result.matches[i].point.x;
+                var py = result.matches[i].point.y;
                 matches.push({
-                    x: result.matches[i].point.x,
-                    y: result.matches[i].point.y,
+                    // 缩放截图时坐标还原到真实屏幕坐标
+                    x: restoreCoords ? Math.round(px / scale) : px,
+                    y: restoreCoords ? Math.round(py / scale) : py,
                     similarity: result.matches[i].similarity,
                 });
             }
@@ -241,6 +271,143 @@ function handleFindImage(outputStream, body) {
         });
     } catch (e) {
         sendJson(outputStream, 500, { success: false, error: e.message || String(e) });
+    }
+}
+
+function handleOcr(outputStream, body) {
+    try {
+        var params = JSON.parse(body);
+        var region = params.region || null;
+        var imageB64 = params.image || null;
+
+        var img;
+        var isScreen = false;
+        if (imageB64) {
+            // 图片识别模式：识别 PC 端传入的图片，不截屏
+            img = images.fromBase64(imageB64);
+            if (!img) {
+                sendJson(outputStream, 500, { success: false, texts: [], error: "图片解码失败" });
+                return;
+            }
+        } else {
+            isScreen = true;
+            try {
+                img = captureScreen();
+            } catch (e) {
+                if (!images.requestScreenCapture()) {
+                    sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败：请检查截图权限" });
+                    return;
+                }
+                img = captureScreen();
+            }
+            if (!img) {
+                sendJson(outputStream, 500, { success: false, texts: [], error: "截图失败" });
+                return;
+            }
+        }
+
+        var rx = region ? region.x : 0;
+        var ry = region ? region.y : 0;
+        var rw = region ? region.w : img.getWidth();
+        var rh = region ? region.h : img.getHeight();
+
+        var texts = [];
+        var got = false;
+        var clip = null;
+
+        // 三路降级：gmlkit → gml → AutoJS6 ocr
+        if (!got && typeof gmlkit !== 'undefined') {
+            try {
+                clip = images.clip(img, rx, ry, rw, rh);
+                if (clip) {
+                    var root = gmlkit.ocr(clip, 'zh');
+                    var kids = root && root.children;
+                    if (kids && kids.length > 0) {
+                        for (var i = 0; i < kids.length; i++) {
+                            var k = kids[i];
+                            var b = k.bounds;
+                            // children bounds 是相对裁剪图的坐标，加回偏移得到屏幕绝对坐标
+                            texts.push({
+                                text: k.text || "",
+                                confidence: (typeof k.confidence === 'number' && k.confidence >= 0) ? k.confidence : null,
+                                bounds: b ? { left: b.left + rx, top: b.top + ry, right: b.right + rx, bottom: b.bottom + ry } : null
+                            });
+                        }
+                    } else if (root && root.text) {
+                        texts.push({ text: root.text, confidence: null, bounds: null });
+                    }
+                    got = texts.length > 0;
+                }
+            } catch (e) {
+                got = false;
+            }
+            if (clip) { try { clip.recycle(); } catch (e) {} }
+            clip = null;
+        }
+
+        if (!got && typeof gml !== 'undefined') {
+            try {
+                var arr = gml.ocr(img, [rx, ry, rw, rh]);
+                if (arr && arr.length > 0) {
+                    var first = arr[0];
+                    var txt = (first && first.text) ? first.text : String(first || "");
+                    if (txt) {
+                        texts.push({ text: txt, confidence: null, bounds: null });
+                        got = true;
+                    }
+                }
+            } catch (e) {
+                got = false;
+            }
+        }
+
+        if (!got && typeof ocr !== 'undefined') {
+            try {
+                var opts = region ? { region: [rx, ry, rw, rh] } : undefined;
+                var results = ocr.recognizeText(img, opts);
+                for (var i = 0; i < results.length; i++) {
+                    var it = results[i];
+                    var b2 = it.bounds;
+                    texts.push({
+                        text: it.text || "",
+                        confidence: (typeof it.confidence === 'number') ? it.confidence : null,
+                        bounds: b2 ? { left: b2.left, top: b2.top, right: b2.right, bottom: b2.bottom } : null
+                    });
+                }
+                got = texts.length > 0;
+            } catch (e) {
+                got = false;
+            }
+        }
+
+        // 截屏模式返回识别所用截图；图片模式前端已有原图，无需返回
+        if (isScreen) {
+            var jpgBytes = images.toBytes(img, "jpg", 85);
+            var b64 = java.util.Base64.getEncoder().encodeToString(jpgBytes);
+            var iw = img.getWidth();
+            var ih = img.getHeight();
+            img.recycle();
+            sendJson(outputStream, 200, {
+                success: true,
+                texts: texts,
+                image_base64: b64,
+                image_width: iw,
+                image_height: ih,
+                error: null
+            });
+        } else {
+            img.recycle();
+            sendJson(outputStream, 200, {
+                success: true,
+                texts: texts,
+                image_base64: null,
+                image_width: null,
+                image_height: null,
+                error: null
+            });
+        }
+    } catch (e) {
+        sendJson(outputStream, 500, { success: false, texts: [], error: e.message || String(e) });
     }
 }
 
@@ -264,6 +431,8 @@ function route(method, path, outputStream, body, headers) {
         handleScreenshot(outputStream);
     } else if (path === "/find-image" && method === "POST") {
         handleFindImage(outputStream, body);
+    } else if (path === "/ocr" && method === "POST") {
+        handleOcr(outputStream, body);
     } else {
         handle404(outputStream, path);
     }
@@ -326,9 +495,21 @@ events.on("exit", function () {
 
 try {
     // 必须先 setReuseAddress(true) 再 bind，否则 SO_REUSEADDR 不生效
-    server = new ServerSocket();
-    server.setReuseAddress(true);
-    server.bind(new InetSocketAddress(PORT));
+    // bind 失败（端口被旧实例占用/TIME_WAIT）时自动重试，等待端口释放
+    var bindOk = false;
+    for (var i = 0; i < 10 && !bindOk; i++) {
+        try {
+            server = new ServerSocket();
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(PORT));
+            bindOk = true;
+        } catch (e) {
+            if (i < 9) { java.lang.Thread.sleep(2000); }
+        }
+    }
+    if (!bindOk) {
+        throw new java.lang.Exception("端口 " + PORT + " 绑定失败（重试 10 次后仍被占用）");
+    }
     // accept() 每 1 秒超时一次，让主循环有机会检查 running 标志
     // 这样就不用依赖 exit 回调跨线程关闭 socket，避免了竞态条件
     server.setSoTimeout(1000);

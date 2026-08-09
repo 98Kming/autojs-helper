@@ -6,7 +6,10 @@
 
 import os
 import tempfile
+from unittest import mock
 
+import cv2
+import numpy as np
 import pytest
 
 from main import _RootAPI
@@ -144,3 +147,202 @@ class TestRootAPIImageRename:
         result = root_api.rename_image("../safe.png", "renamed.png")
         assert not result["success"]
         assert "非法" in result["reason"]
+
+
+class TestRootAPIOCR:
+    """ocr_on_device 转发层测试"""
+
+    def test_ocr_on_device_forwards_region(self, root_api):
+        """region 参数应原样透传到 ScriptAPI.ocr_on_device"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True,
+            "texts": [{"text": "你好", "confidence": None, "bounds": None}],
+            "error": None,
+        })
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = root_api.ocr_on_device("dev1", region)
+        assert result["success"] is True
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", region, None)
+
+    def test_ocr_on_device_forwards_none_region(self, root_api):
+        """region 缺省时应透传 None"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False, "texts": [], "error": "x",
+        })
+        root_api.ocr_on_device("dev1")
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", None, None)
+
+    def test_ocr_on_device_forwards_image(self, root_api):
+        """image_base64 参数应原样透传到 ScriptAPI.ocr_on_device"""
+        root_api._script.ocr_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True, "texts": [], "error": None,
+        })
+        root_api.ocr_on_device("dev1", None, "fake_img_b64")
+        root_api._script.ocr_on_device.assert_called_once_with("dev1", None, "fake_img_b64")
+
+
+class TestRootAPIFindImage:
+    """find_image_on_device 转发层测试"""
+
+    def test_find_image_on_device_forwards_scale(self, root_api):
+        """scale/scale_target 应透传到 ScriptAPI.find_image_on_device
+
+        转发层最容易遗漏参数——签名或调用处不一致会导致静默失败。
+        """
+        root_api._script.find_image_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True, "matches": [], "matchCount": 0,
+            "error": None,
+        })
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = root_api.find_image_on_device("dev1", "template.png", threshold=0.8,
+                                               region=region, scale=0.5, scale_target="screen")
+        assert result["success"] is True
+        root_api._script.find_image_on_device.assert_called_once_with(
+            "dev1", "template.png", threshold=0.8, region=region,
+            scale=0.5, scale_target="screen", image_api=mock.ANY)
+
+    def test_find_image_on_device_defaults(self, root_api):
+        """缺省时透传默认值"""
+        root_api._script.find_image_on_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False, "matches": [], "matchCount": 0,
+            "error": "x",
+        })
+        root_api.find_image_on_device("dev1", "template.png")
+        root_api._script.find_image_on_device.assert_called_once_with(
+            "dev1", "template.png", threshold=0.7, region=None,
+            scale=1.0, scale_target="template", image_api=mock.ANY)
+
+
+class TestInRangeImage:
+    """in_range_image 二值化（颜色范围过滤，对应 autox.js images.inRange）"""
+
+    @pytest.fixture
+    def red_img(self, image_dir):
+        """创建一张 10x10 纯红图片（BGR=(0,0,255)）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        img[:, :] = (0, 0, 255)
+        path = os.path.join(image_dir, "red.png")
+        cv2.imwrite(path, img)
+        return "red.png"
+
+    def _read_result(self, root_api, result):
+        """读取结果图（二值图，灰度模式）"""
+        dst = os.path.join(root_api._image._image_dir, result["filename"])
+        return cv2.imread(dst, cv2.IMREAD_GRAYSCALE)
+
+    def test_full_range_all_white(self, root_api, red_img):
+        """全范围 #000000~#ffffff → 全部变白"""
+        result = root_api.in_range_image(red_img, "#000000", "#ffffff")
+        assert result["success"]
+        assert "_binary" in result["filename"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_exact_red_range_white(self, root_api, red_img):
+        """范围恰好等于纯红 → 全部变白"""
+        result = root_api.in_range_image(red_img, "#ff0000", "#ff0000")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_wrong_color_range_black(self, root_api, red_img):
+        """范围不含红色（纯绿）→ 全部变黑"""
+        result = root_api.in_range_image(red_img, "#00ff00", "#00ff00")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 0).all()
+
+    def test_upper_below_lower(self, root_api, red_img):
+        """上界 < 下界 → 明确报错"""
+        result = root_api.in_range_image(red_img, "#ffffff", "#000000")
+        assert not result["success"]
+        assert "下界" in result["reason"]
+
+    def test_invalid_color(self, root_api, red_img):
+        """无效颜色格式 → 明确报错"""
+        result = root_api.in_range_image(red_img, "abc", "#ffffff")
+        assert not result["success"]
+        assert "无效的颜色值" in result["reason"]
+
+    def test_uppercase_hex_equivalent(self, root_api, red_img):
+        """大小写混写 hex 与标准写法等价"""
+        result = root_api.in_range_image(red_img, "#FF0000", "#FF0000")
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_custom_filename(self, root_api, red_img):
+        """自定义 filename 透传"""
+        result = root_api.in_range_image(red_img, "#000000", "#ffffff", filename="custom_binary.png")
+        assert result["success"]
+        assert result["filename"] == "custom_binary.png"
+
+
+class TestIntervalImage:
+    """interval_image 色差二值化（对应 autox.js images.interval）"""
+
+    @pytest.fixture
+    def red_img(self, image_dir):
+        """纯红图片（BGR=(0,0,255)，hex #ff0000）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        img[:, :] = (0, 0, 255)
+        path = os.path.join(image_dir, "red.png")
+        cv2.imwrite(path, img)
+        return "red.png"
+
+    @pytest.fixture
+    def black_img(self, image_dir):
+        """纯黑图片（hex #000000）"""
+        img = np.zeros((10, 10, 3), dtype=np.uint8)
+        path = os.path.join(image_dir, "black.png")
+        cv2.imwrite(path, img)
+        return "black.png"
+
+    def _read_result(self, root_api, result):
+        dst = os.path.join(root_api._image._image_dir, result["filename"])
+        return cv2.imread(dst, cv2.IMREAD_GRAYSCALE)
+
+    def test_exact_color_white(self, root_api, red_img):
+        """容差 0 精确匹配中心色 → 全白"""
+        result = root_api.interval_image(red_img, "#ff0000", 0)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_color_mismatch_black(self, root_api, red_img):
+        """容差 0 时中心色不匹配（#ff0100 vs #ff0000）→ 全黑"""
+        result = root_api.interval_image(red_img, "#ff0100", 0)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 0).all()
+
+    def test_interval_covers_color(self, root_api, red_img):
+        """容差 16 覆盖纯红（#ff0000 ∈ [#e00000, #ff1010]）→ 全白"""
+        result = root_api.interval_image(red_img, "#ff0000", 16)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_clamp_lower_boundary(self, root_api, black_img):
+        """#000000 ± 16 下界 clamp 到 0，纯黑像素在范围内 → 全白"""
+        result = root_api.interval_image(black_img, "#000000", 16)
+        assert result["success"]
+        assert (self._read_result(root_api, result) == 255).all()
+
+    def test_invalid_color(self, root_api, red_img):
+        """无效颜色 → 明确报错"""
+        result = root_api.interval_image(red_img, "abc", 16)
+        assert not result["success"]
+        assert "无效的颜色值" in result["reason"]
+
+    def test_invalid_interval(self, root_api, red_img):
+        """容差越界（-1、256）→ 明确报错"""
+        for bad in (-1, 256):
+            result = root_api.interval_image(red_img, "#ff0000", bad)
+            assert not result["success"]
+            assert "无效的容差值" in result["reason"]
+
+    def test_default_filename(self, root_api, red_img):
+        """默认文件名含 _interval"""
+        result = root_api.interval_image(red_img, "#ff0000", 16)
+        assert result["success"]
+        assert "_interval" in result["filename"]
+
+    def test_custom_filename(self, root_api, red_img):
+        """自定义 filename 透传"""
+        result = root_api.interval_image(red_img, "#ff0000", 16, filename="custom_interval.png")
+        assert result["success"]
+        assert result["filename"] == "custom_interval.png"

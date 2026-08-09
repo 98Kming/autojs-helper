@@ -229,7 +229,9 @@ class ScriptAPI:
     def find_image_on_device(self, device_id: str, img_id: str,
                               threshold: float = 0.7,
                               region: dict | None = None,
-                              image_api: ImageAPI | None = None) -> dict:
+                              image_api: ImageAPI | None = None,
+                              scale: float = 1.0,
+                              scale_target: str = "template") -> dict:
         """将本地图片作为模板发送到设备进行匹配
 
         Args:
@@ -238,6 +240,8 @@ class ScriptAPI:
             threshold: 匹配阈值
             region: 可选搜索区域
             image_api: ImageAPI 实例（用于读取图片数据）
+            scale: 缩放比例 0.01~1.0（1.0 不缩放，只缩不放）
+            scale_target: 缩放对象 "template"（模板图）/ "screen"（屏幕截图）
 
         Returns:
             dict: {"device_id", "success", "matches", "matchCount", "error"}
@@ -266,7 +270,8 @@ class ScriptAPI:
         b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
 
         try:
-            resp = conn.find_image(b64, threshold=threshold, region=region)
+            resp = conn.find_image(b64, threshold=threshold, region=region,
+                                   scale=scale, scale_target=scale_target)
             matches = resp.get("matches", [])
             return {
                 "device_id": device_id,
@@ -281,5 +286,45 @@ class ScriptAPI:
                 "success": False,
                 "matches": [],
                 "matchCount": 0,
+                "error": str(e),
+            }
+
+    def ocr_on_device(self, device_id: str, region: dict | None = None,
+                      image_base64: str | None = None,
+                      timeout: float = 30.0) -> dict:
+        """在设备上执行 OCR 文字识别（屏幕截图或指定图片）
+
+        Args:
+            device_id: 设备 ID
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏/整图
+            image_base64: 可选图片 base64，传则识别该图片，不传则截屏识别
+            timeout: 超时秒数
+
+        Returns:
+            dict: {"device_id", "success", "texts", "image_base64",
+                   "image_width", "image_height", "error"}
+        """
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+        try:
+            resp = conn.ocr(region=region, image_base64=image_base64, timeout=timeout)
+            return {
+                "device_id": device_id,
+                "success": resp.get("success", False),
+                "texts": resp.get("texts", []),
+                "image_base64": resp.get("image_base64"),
+                "image_width": resp.get("image_width"),
+                "image_height": resp.get("image_height"),
+                "error": resp.get("error"),
+            }
+        except ConnectionError as e:
+            return {
+                "device_id": device_id,
+                "success": False,
+                "texts": [],
+                "image_base64": None,
+                "image_width": None,
+                "image_height": None,
                 "error": str(e),
             }

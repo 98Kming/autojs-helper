@@ -208,13 +208,16 @@ class DeviceConnection:
             raise ConnectionError(f"screenshot 失败: {e}") from e
 
     def find_image(self, template_base64: str, threshold: float = 0.7,
-                   region: dict | None = None, timeout: float = 30.0) -> dict:
+                   region: dict | None = None, timeout: float = 30.0,
+                   scale: float = 1.0, scale_target: str = "template") -> dict:
         """POST /find-image 在设备屏幕上匹配模板图片
 
         Args:
             template_base64: 模板图片的 base64 编码
             threshold: 匹配阈值 (0~1)
             region: 可选搜索区域 {x, y, w, h}
+            scale: 缩放比例 0.01~1.0（1.0 不缩放，只缩不放）
+            scale_target: 缩放对象 "template"（模板图）/ "screen"（屏幕截图）
             timeout: 超时秒数
 
         Returns:
@@ -224,7 +227,10 @@ class DeviceConnection:
             ConnectionError
         """
         url = f"{self.base_url}/find-image"
-        body_dict = {"image": template_base64, "threshold": threshold}
+        body_dict = {
+            "image": template_base64, "threshold": threshold,
+            "scale": scale, "scaleTarget": scale_target,
+        }
         if region:
             body_dict["region"] = region
         body = json.dumps(body_dict).encode("utf-8")
@@ -243,6 +249,44 @@ class DeviceConnection:
             raise ConnectionError(f"find-image 失败: {msg}") from e
         except Exception as e:
             raise ConnectionError(f"find-image 失败: {e}") from e
+
+    def ocr(self, region: dict | None = None, image_base64: str | None = None,
+            timeout: float = 30.0) -> dict:
+        """POST /ocr 识别文字（屏幕截图或指定图片）
+
+        Args:
+            region: 可选识别区域 {x, y, w, h}，不传则识别全屏/整图
+            image_base64: 可选图片 base64，传则识别该图片，不传则截屏识别
+            timeout: 超时秒数
+
+        Returns:
+            dict: {"success": true, "texts": [...], "error": null}
+
+        Raises:
+            ConnectionError
+        """
+        url = f"{self.base_url}/ocr"
+        body_dict: dict = {}
+        if region:
+            body_dict["region"] = region
+        if image_base64:
+            body_dict["image"] = image_base64
+        body = json.dumps(body_dict).encode("utf-8")
+        try:
+            req = urllib.request.Request(url, data=body, method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read().decode("utf-8", errors="replace")).get("error", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"ocr 失败: {msg}") from e
+        except Exception as e:
+            raise ConnectionError(f"ocr 失败: {e}") from e
 
     def get_device_info(self) -> dict:
         """GET /info 获取扩展设备信息

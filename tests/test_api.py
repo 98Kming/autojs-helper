@@ -40,6 +40,9 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
     exec_response: dict = {"status": "success", "result": "hello from mock"}
     exec_status: int = 200
     script_log: list = []  # 记录收到的 script
+    ocr_status: int = 200
+    ocr_log: list = []  # 记录收到的请求体
+    find_log: list = []  # 记录收到的 /find-image 请求体
 
     def do_GET(self):
         if self.path == "/ping":
@@ -77,6 +80,7 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             req = json.loads(body)
             assert "image" in req
+            type(self).find_log.append(req)
             data = json.dumps({
                 "success": True,
                 "matches": [
@@ -85,6 +89,28 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
                 "matchCount": 1,
             }).encode("utf-8")
             self._send_json(200, data)
+        elif self.path == "/ocr":
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            req = json.loads(body)
+            type(self).ocr_log.append(req)
+            if self.ocr_status == 200:
+                data = json.dumps({
+                    "success": True,
+                    "texts": [
+                        {"text": "你好", "confidence": 0.98,
+                         "bounds": {"left": 100, "top": 200, "right": 300, "bottom": 260}},
+                    ],
+                    "image_base64": "fake_image_base64_data",
+                    "image_width": 1080,
+                    "image_height": 2400,
+                    "error": None,
+                }).encode("utf-8")
+            else:
+                data = json.dumps({
+                    "success": False, "texts": [],
+                    "error": "识别失败：模型未加载",
+                }).encode("utf-8")
+            self._send_json(self.ocr_status, data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -122,6 +148,9 @@ def mock_server():
     MockAutoJSHandler.exec_response = {"status": "success", "result": "hello from mock"}
     MockAutoJSHandler.exec_status = 200
     MockAutoJSHandler.script_log.clear()
+    MockAutoJSHandler.ocr_status = 200
+    MockAutoJSHandler.ocr_log.clear()
+    MockAutoJSHandler.find_log.clear()
 
     server = HTTPServer(("127.0.0.1", 0), MockAutoJSHandler)
     t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -213,6 +242,43 @@ class TestDeviceConnection:
         assert result["success"]
         assert result["matchCount"] == 1
         assert result["matches"][0]["x"] == 100
+
+    def test_ocr_success(self, mock_server):
+        """ocr 全屏识别成功"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.ocr()
+        assert result["success"] is True
+        assert result["texts"][0]["text"] == "你好"
+        assert result["texts"][0]["bounds"]["left"] == 100
+        assert result["image_base64"] == "fake_image_base64_data"
+        assert result["image_width"] == 1080
+        assert result["image_height"] == 2400
+
+    def test_ocr_region(self, mock_server):
+        """ocr 带 region 参数，region 应透传到请求体"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        region = {"x": 10, "y": 20, "w": 100, "h": 50}
+        result = conn.ocr(region=region)
+        assert result["success"] is True
+        assert MockAutoJSHandler.ocr_log[-1]["region"] == region
+
+    def test_ocr_with_image_base64(self, mock_server):
+        """ocr 传 image_base64 时请求体含 image 字段"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        result = conn.ocr(image_base64="fake_img_b64")
+        assert result["success"] is True
+        assert MockAutoJSHandler.ocr_log[-1]["image"] == "fake_img_b64"
+
+    def test_ocr_error_response(self, mock_server):
+        """设备端返回 500 时抛出 ConnectionError 并包含错误信息"""
+        host, port, _ = mock_server
+        MockAutoJSHandler.ocr_status = 500
+        conn = DeviceConnection(host, port, timeout=2.0)
+        with pytest.raises(ConnectionError, match="识别失败"):
+            conn.ocr()
 
     def test_find_image_connection_error(self):
         conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
@@ -645,3 +711,29 @@ class TestDeviceAPI:
         assert api.list_devices() == [d]
         api.remove_device(d["id"])
         assert api.list_devices() == []
+
+
+# ===== find_image scale 参数透传测试 =====
+
+class TestFindImageScale:
+    """find_image scale/scaleTarget 参数透传"""
+
+    def test_find_image_forwards_scale_params(self, mock_server):
+        """scale/scaleTarget 应写入请求体"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        result = conn.find_image(b64, threshold=0.8, scale=0.5, scale_target="screen")
+        assert result["success"]
+        req = MockAutoJSHandler.find_log[-1]
+        assert req["scale"] == 0.5
+        assert req["scaleTarget"] == "screen"
+
+    def test_find_image_defaults(self, mock_server):
+        """缺省时请求体含 scale=1.0、scaleTarget=template"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.find_image("b64data")
+        req = MockAutoJSHandler.find_log[-1]
+        assert req["scale"] == 1.0
+        assert req["scaleTarget"] == "template"

@@ -206,6 +206,35 @@ def find_image(device_name: str, template_path: str, threshold: float = 0.8) -> 
         return {"found": False, "x": 0, "y": 0, "similarity": 0.0, "error": str(e)}
 
 
+@server.tool(description="识别设备屏幕上的文字，可指定识别区域")
+def ocr(device_name: str, region: dict | None = None) -> dict:
+    """识别设备屏幕上的文字
+
+    Args:
+        device_name: 设备名称
+        region: 可选识别区域 {x, y, w, h}，不传则识别全屏
+    """
+    mgr = get_manager()
+    try:
+        dev_id, dev = mgr.get_device_by_name(device_name)
+        conn = mgr.get_connection(dev_id, dev)
+        resp = conn.ocr(region=region, timeout=30.0)
+        return {
+            "success": resp.get("success", False),
+            "texts": resp.get("texts", []),
+            "image_base64": resp.get("image_base64"),
+            "image_width": resp.get("image_width"),
+            "image_height": resp.get("image_height"),
+            "error": resp.get("error"),
+        }
+    except ValueError as e:
+        return {"success": False, "texts": [], "image_base64": None,
+                "image_width": None, "image_height": None, "error": str(e)}
+    except ConnectionError as e:
+        return {"success": False, "texts": [], "image_base64": None,
+                "image_width": None, "image_height": None, "error": str(e)}
+
+
 # ---- 入口 ----
 if __name__ == "__main__":
     server.run(transport="stdio")

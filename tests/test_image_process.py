@@ -137,7 +137,7 @@ class TestAdaptiveThreshold:
     def test_adaptive_methods(self, proc, sample_img, method):
         result = proc.adaptive_threshold(sample_img, method, "binary", 255, 11, 2)
         assert result["success"]
-        assert "_binary" in result["filename"]
+        assert "_adaptive" in result["filename"]
 
     def test_adaptive_invalid_block_size(self, proc, sample_img):
         result = proc.adaptive_threshold(sample_img, "mean_c", "binary", 255, 2, 2)

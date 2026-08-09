@@ -122,11 +122,27 @@ class _RootAPI:
                             filename: str | None = None) -> dict:
         return self._image_proc.adaptive_threshold(img_id, method, type, maxval, block, c, filename=filename)
 
+    def in_range_image(self, img_id: str, lower: str, upper: str,
+                       filename: str | None = None) -> dict:
+        return self._image_proc.in_range_image(img_id, lower, upper, filename=filename)
+
+    def interval_image(self, img_id: str, color: str, interval: int,
+                       filename: str | None = None) -> dict:
+        return self._image_proc.interval_image(img_id, color, interval, filename=filename)
+
     def find_image_on_device(self, device_id: str, img_id: str,
                               threshold: float = 0.7,
-                              region: dict | None = None) -> dict:
+                              region: dict | None = None,
+                              scale: float = 1.0,
+                              scale_target: str = "template") -> dict:
         return self._script.find_image_on_device(device_id, img_id, threshold=threshold,
-                                                  region=region, image_api=self._image)
+                                                  region=region, image_api=self._image,
+                                                  scale=scale, scale_target=scale_target)
+
+    def ocr_on_device(self, device_id: str, region: dict | None = None,
+                      image_base64: str | None = None) -> dict:
+        # 只透传 device_id/region/image_base64，timeout 用 ScriptAPI 默认值
+        return self._script.ocr_on_device(device_id, region, image_base64)
 
     # ---- ScriptAPI 转发 ----
 

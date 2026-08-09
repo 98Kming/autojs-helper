@@ -196,6 +196,68 @@ class TestCodeExec:
         assert result["success"]
         assert result["matchCount"] == 1
         assert result["matches"][0]["x"] == 100
+        req = mock_server[2].RequestHandlerClass.find_log[-1]
+        assert req["scale"] == 1.0
+        assert req["scaleTarget"] == "template"
+
+    def test_find_image_on_device_forwards_scale(self, api, mock_server, image_api):
+        """scale/scale_target 应透传到设备端请求体"""
+        host, port, _ = mock_server
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("template.png", b64)
+
+        api.add_device_connection("dev1", host, port)
+        result = api.find_image_on_device("dev1", "template.png", threshold=0.8,
+                                          scale=0.5, scale_target="screen",
+                                          image_api=image_api)
+        assert result["success"]
+        req = mock_server[2].RequestHandlerClass.find_log[-1]
+        assert req["scale"] == 0.5
+        assert req["scaleTarget"] == "screen"
+
+    def test_ocr_on_device_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.ocr_on_device("nonexistent")
+
+    def test_ocr_on_device_success(self, api, mock_server):
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = api.ocr_on_device("dev1", region)
+        assert result["device_id"] == "dev1"
+        assert result["success"] is True
+        assert result["texts"][0]["text"] == "识别文字"
+        assert result["image_base64"] == "fake_b64"
+        assert result["image_width"] == 1080
+        assert result["image_height"] == 2400
+        assert result["error"] is None
+
+    def test_ocr_on_device_with_image(self, api, mock_server):
+        """传 image_base64 时透传到设备端请求体 image 字段"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        region = {"x": 1, "y": 2, "w": 3, "h": 4}
+        result = api.ocr_on_device("dev1", region, image_base64="fake_img")
+        assert result["success"] is True
+
+    def test_ocr_on_device_connection_error(self, api, mock_server):
+        """连接错误时返回错误 dict 而非抛异常"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        # 指向一个未监听的端口制造连接失败
+        api.add_device_connection("dev2", "127.0.0.1", 1)
+        result = api.ocr_on_device("dev2", {"x": 0, "y": 0, "w": 1, "h": 1})
+        assert result["success"] is False
+        assert result["texts"] == []
+        assert result["error"] is not None
 
 
 # --- Mock HTTP Server ---
@@ -205,6 +267,8 @@ def mock_server():
     from http.server import HTTPServer, BaseHTTPRequestHandler
 
     class Handler(BaseHTTPRequestHandler):
+        find_log: list = []  # 记录收到的 /find-image 请求体
+
         def do_GET(self):
             if self.path == "/ping":
                 self._send_json(200, json.dumps({"status": "ok"}).encode())
@@ -232,10 +296,28 @@ def mock_server():
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 req = json.loads(body)
                 assert "image" in req
+                type(self).find_log.append(req)
                 data = json.dumps({
                     "success": True,
                     "matches": [{"x": 100, "y": 200, "similarity": 0.95}],
                     "matchCount": 1,
+                }).encode()
+                self._send_json(200, data)
+            elif self.path == "/ocr":
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                req = json.loads(body)
+                assert req.get("region") == {"x": 1, "y": 2, "w": 3, "h": 4}
+                if "image" in req:
+                    assert req["image"] == "fake_img"
+                data = json.dumps({
+                    "success": True,
+                    "texts": [
+                        {"text": "识别文字", "confidence": 0.9,
+                         "bounds": {"left": 1, "top": 2, "right": 3, "bottom": 4}},
+                    ],
+                    "image_base64": "fake_b64",
+                    "image_width": 1080,
+                    "image_height": 2400,
                 }).encode()
                 self._send_json(200, data)
             else:

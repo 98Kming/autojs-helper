@@ -60,6 +60,22 @@ class ImageProcessAPI:
         "binary_inv": cv2.THRESH_BINARY_INV,
     }
 
+    @staticmethod
+    def _parse_color(value: str) -> tuple[int, int, int] | None:
+        """解析 "#RRGGBB"（不区分大小写、无 # 前缀也可）→ BGR 元组"""
+        s = value.strip()
+        if s.startswith("#"):
+            s = s[1:]
+        if len(s) != 6:
+            return None
+        try:
+            r = int(s[0:2], 16)
+            g = int(s[2:4], 16)
+            b = int(s[4:6], 16)
+        except ValueError:
+            return None
+        return (b, g, r)
+
     def __init__(self, image_api: ImageAPI):
         self._image_api = image_api
         self._image_dir = image_api._image_dir
@@ -149,7 +165,52 @@ class ImageProcessAPI:
             if block < 3 or block % 2 == 0:
                 return {"success": False, "reason": "块大小必须为 >= 3 的奇数"}
             result = cv2.adaptiveThreshold(img, maxval, cv_method, cv_type, block, c)
+            name = filename if filename else f"{os.path.splitext(img_id)[0]}_adaptive.png"
+            return self._save_result(name, result)
+        except (ValueError, FileNotFoundError) as e:
+            return {"success": False, "reason": str(e)}
+
+    def in_range_image(self, img_id: str, lower: str, upper: str,
+                       filename: str | None = None) -> dict:
+        """二值化: cv2.inRange(img, lower_bgr, upper_bgr)
+        范围内的颜色变 255，范围外变 0（对应 autox.js images.inRange）"""
+        try:
+            fpath = self._get_image_path(img_id)
+            img = _imread_unicode(fpath)
+            if img is None:
+                return {"success": False, "reason": "图片加载失败"}
+            lower_bgr = self._parse_color(lower)
+            upper_bgr = self._parse_color(upper)
+            if lower_bgr is None:
+                return {"success": False, "reason": f"无效的颜色值: {lower}"}
+            if upper_bgr is None:
+                return {"success": False, "reason": f"无效的颜色值: {upper}"}
+            if any(l > u for l, u in zip(lower_bgr, upper_bgr)):
+                return {"success": False, "reason": "颜色下界必须小于等于上界"}
+            result = cv2.inRange(img, lower_bgr, upper_bgr)
             name = filename if filename else f"{os.path.splitext(img_id)[0]}_binary.png"
+            return self._save_result(name, result)
+        except (ValueError, FileNotFoundError) as e:
+            return {"success": False, "reason": str(e)}
+
+    def interval_image(self, img_id: str, color: str, interval: int,
+                       filename: str | None = None) -> dict:
+        """色差二值化: 以 color 为中心，每通道 ±interval 为范围 cv2.inRange
+        (对应 autox.js images.interval)"""
+        try:
+            fpath = self._get_image_path(img_id)
+            img = _imread_unicode(fpath)
+            if img is None:
+                return {"success": False, "reason": "图片加载失败"}
+            bgr = self._parse_color(color)
+            if bgr is None:
+                return {"success": False, "reason": f"无效的颜色值: {color}"}
+            if not isinstance(interval, int) or interval < 0 or interval > 255:
+                return {"success": False, "reason": f"无效的容差值: {interval}"}
+            lower_bgr = tuple(max(0, c - interval) for c in bgr)
+            upper_bgr = tuple(min(255, c + interval) for c in bgr)
+            result = cv2.inRange(img, lower_bgr, upper_bgr)
+            name = filename if filename else f"{os.path.splitext(img_id)[0]}_interval.png"
             return self._save_result(name, result)
         except (ValueError, FileNotFoundError) as e:
             return {"success": False, "reason": str(e)}
