@@ -12,6 +12,7 @@
         <span :style="{ opacity: autoScroll ? 1 : 0.5 }">⬇ 自动滚动</span>
       </el-button>
 
+      <el-button size="small" text @click="copyAll">📋 复制全部</el-button>
       <el-button size="small" text @click="doClear">清空</el-button>
 
       <span v-if="progress.visible" class="progress-text">
@@ -55,6 +56,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
 import type { ExecOutput, ConsoleMode } from '@/types/script'
 
 const props = defineProps<{
@@ -99,6 +101,28 @@ watch(groupedOutputs, (groups) => {
   }
 }, { immediate: true })
 
+async function copyAll() {
+  const text = props.outputs
+    .map(e => `── ${e.deviceName} (${e.ip}) ${e.elapsedMs}ms ──\n${e.content}`)
+    .join('\n\n')
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制到剪贴板')
+  } catch {
+    // fallback: pywebview 环境 clipboard API 可能受限
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    document.body.removeChild(ta)
+    ElMessage.success('已复制到剪贴板')
+  }
+}
+
 function doClear() {
   emit('clear')
 }
@@ -141,6 +165,8 @@ function doClear() {
   font-size: 12px;
   line-height: 1.5;
   background: var(--el-bg-color);
+  user-select: text !important;
+  -webkit-user-select: text !important;
 }
 
 .output-entry {
@@ -164,6 +190,8 @@ function doClear() {
   border-radius: 4px;
   white-space: pre-wrap;
   word-break: break-all;
+  user-select: text !important;
+  -webkit-user-select: text !important;
 }
 
 .entry-content.error {
