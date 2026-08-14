@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   grayValue, applyThresholdToPixelData, computeGrayHistogram,
-  computeOtsuThreshold, computeTriangleThreshold, applyAdaptiveThresholdToPixelData,
+  computeOtsuThreshold, computeTriangleThreshold,
+  computeAdaptiveMeans, applyAdaptiveThresholdToPixelData,
 } from './imageThreshold'
 
 function makePixelData(...pixels: [number, number, number][]): Uint8ClampedArray {
@@ -179,12 +180,15 @@ describe('applyAdaptiveThresholdToPixelData - MEAN_C', () => {
     ])
   })
 
-  it('边界像素按 replicate 处理（clamp 到图像边缘）', () => {
-    // 左上角 (0,0) 灰度 10：block=3 窗口（replicate）=[10,10,20; 10,10,20; 40,40,50]
-    // 均值 = (10*4 + 20*2 + 40*2 + 50) / 9 = 210/9 ≈ 23.33，10 > 23.33 → 0
-    const data = makePixelData(...pixels)
-    applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary', 255, 3, 0, 3, 3)
-    expect(grayOf(data)[0]).toBe(0)
+  it('computeAdaptiveMeans MEAN_C：3×3 block=3 手算全矩阵（replicate 边界，均值图按 cv2 语义 CV_8U 取整）', () => {
+    const gray = new Uint8Array(pixels.map(([r]) => r))
+    const means = computeAdaptiveMeans(gray, 3, 3, 'mean_c', 3)
+    // 手算与 Python cv2 boxFilter(CV_8U, BORDER_REPLICATE) 实测一致：
+    // [210/9, 270/9, 330/9] → [23, 30, 37]
+    // [390/9, 450/9, 510/9] → [43, 50, 57]
+    // [570/9, 630/9, 690/9] → [63, 70, 77]
+    // 如左上角 (0,0)：窗口 [10,10,20; 10,10,20; 40,40,50] 求和 210 → 23.33 → 23
+    expect(Array.from(means)).toEqual([23, 30, 37, 43, 50, 57, 63, 70, 77])
   })
 
   it('binary_inv 取反语义', () => {
@@ -193,6 +197,14 @@ describe('applyAdaptiveThresholdToPixelData - MEAN_C', () => {
     // 中心 50 > 49 为真 → binary_inv 输出 0；其余输出 255
     expect(grayOf(data)[4]).toBe(0)
     expect(grayOf(data)[0]).toBe(255)
+  })
+
+  it('偶 blockSize 抛错（对齐 cv2 语义）', () => {
+    const data = makePixelData([10, 10, 10])
+    expect(() => applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary', 255, 4, 0, 3, 3))
+      .toThrow('blockSize 必须为 ≥3 的奇数')
+    expect(() => computeAdaptiveMeans(new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80, 90]), 3, 3, 'mean_c', 2))
+      .toThrow('blockSize 必须为 ≥3 的奇数')
   })
 })
 
@@ -203,10 +215,17 @@ describe('applyAdaptiveThresholdToPixelData - GAUSSIAN_C', () => {
     [70, 70, 70], [80, 80, 80], [90, 90, 90],
   ]
 
-  it('block=3：3×3 高斯核（sigma=0.8）卷积中心 ≈ 50，C=0 比较 50>50 为假 → 0', () => {
+  it('block=3、C=0：全矩阵与 Python cv2 黄金一致（中心加权均值恰为 50，50>50 假 → 0）', () => {
     const data = makePixelData(...pixels)
     applyAdaptiveThresholdToPixelData(data, 'gaussian_c', 'binary', 255, 3, 0, 3, 3)
-    expect(grayOf(data)[4]).toBe(0)
+    // cv2.adaptiveThreshold(GAUSSIAN_C, C=0) 实测黄金值 [[0,0,0],[0,0,255],[255,255,255]]：
+    // 该对称渐变下高斯均值图与盒式均值图中心同为 50；边界窗口含更大值 → 均值 > 灰度 → 0，
+    // 右下 (2,2) 灰度 90 > 均值 80 → 255（各点均值与灰度差 ≥2，cv2 半入/TS 半偶的 ±1 不翻转输出）
+    expect(grayOf(data)).toEqual([
+      0, 0, 0,
+      0, 0, 255,
+      255, 255, 255,
+    ])
   })
 
   it('block=3、C=1：中心加权均值≈50 > 49 为真 → 255', () => {
@@ -215,10 +234,23 @@ describe('applyAdaptiveThresholdToPixelData - GAUSSIAN_C', () => {
     expect(grayOf(data)[4]).toBe(255)
   })
 
-  it('边界像素按 replicate 处理', () => {
-    const data = makePixelData(...pixels)
-    applyAdaptiveThresholdToPixelData(data, 'gaussian_c', 'binary', 255, 3, 0, 3, 3)
-    // 角点加权均值 > 10（邻域含更大值），10 > mean 为假 → 0
-    expect(grayOf(data)[0]).toBe(0)
+  it('GAUSSIAN_C 中心权重高于边缘：非对称图案高斯均值低于盒式均值', () => {
+    // 3×3：亮点在左列
+    // [100, 10, 10]
+    // [100, 10, 10]
+    // [100, 10, 10]
+    const pixels: [number, number, number][] = [
+      [100, 100, 100], [10, 10, 10], [10, 10, 10],
+      [100, 100, 100], [10, 10, 10], [10, 10, 10],
+      [100, 100, 100], [10, 10, 10], [10, 10, 10],
+    ]
+    // 中心像素 (1,1)：盒式均值 = (100*3 + 10*6) / 9 = 360/9 = 40
+    // 高斯核 [0.25, 0.5, 0.25] 对左右列同权 0.25、中心列 0.5：亮点列在边缘被降权（非升权），
+    // 加权均值 = 0.25*100 + 0.5*10 + 0.25*10 = 32.5 < 40（cv2 实测 33 vs box 40，TS 半偶取整 32，方向一致）
+    const box = 40
+    const gray = new Uint8Array(pixels.map(([r]) => r))
+    const gauss = computeAdaptiveMeans(gray, 3, 3, 'gaussian_c', 3)
+    expect(gauss[4]).toBeLessThan(box)
+    expect(gauss[4]).toBeLessThan(100)
   })
 })

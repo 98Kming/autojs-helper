@@ -10,6 +10,9 @@ export function grayValue(r: number, g: number, b: number): number {
 
 export type ThresholdType = 'binary' | 'binary_inv' | 'trunc' | 'tozero' | 'tozero_inv' | 'otsu' | 'triangle'
 
+export type AdaptiveMethod = 'mean_c' | 'gaussian_c'
+export type AdaptiveThresholdType = 'binary' | 'binary_inv'
+
 // 就地修改 ImageData.data：RGBA → 灰度结果（RGB 同值，alpha 255）
 export function applyThresholdToPixelData(
   data: Uint8ClampedArray,
@@ -131,18 +134,24 @@ export function computeTriangleThreshold(hist: number[]): number {
 // 积分图（MEAN_C）/可分离卷积（GAUSSIAN_C）均只依赖 method+block，
 // 由调用方缓存（见 ImageModule 的 adaptiveStatsCache）。
 
-// 生成归一化一维高斯核，与 OpenCV getGaussianKernel 一致（getGaussianKernelBitExact）：
-// ksize<=9 用固定核表（n=3,5,7 为二项式核，n=9 为 [4,13,30,51,60,...]/256），
-// ksize>9 用默认 sigma 公式（sigma = n*0.15 + 0.35）
-function gaussianKernel1D(block: number): number[] {
-  if (block <= 9) {
-    // OpenCV smooth.dispatch.cpp 固定核表
-    if (block === 3) return [0.25, 0.5, 0.25]
-    if (block === 5) return [0.0625, 0.25, 0.375, 0.25, 0.0625]
-    if (block === 7) return [0.03125, 0.109375, 0.21875, 0.28125, 0.21875, 0.109375, 0.03125]
-    if (block === 9) return [4, 13, 30, 51, 60, 51, 30, 13, 4].map(v => v / 256)
-    return [1] // block === 1
+// 自适应阈值邻域尺寸约束：cv2 对偶 blockSize 直接抛错；偶数 block 在本实现中会
+// 产生浮点窗口索引（half=(block-1)/2）导致 TypedArray 取到 undefined → NaN 全黑，
+// 或让 gaussianKernel1D 掉进恒等核输出"无模糊"的错误结果。两个入口统一拦截。
+function assertOddBlockSize(block: number): void {
+  if (block < 3 || block % 2 !== 1) {
+    throw new Error(`blockSize 必须为 ≥3 的奇数: ${block}`)
   }
+}
+
+// 生成归一化一维高斯核，与 OpenCV getGaussianKernel 一致（getGaussianKernelBitExact）：
+// ksize 3/5/7/9 用固定核表（3,5,7 为二项式核，9 为 [4,13,30,51,60,...]/256），
+// ksize≥11 用默认 sigma 公式（sigma = n*0.15 + 0.35）。
+// 调用方（computeAdaptiveMeans）已校验 block 为 ≥3 的奇数，此处无兜底分支。
+function gaussianKernel1D(block: number): number[] {
+  if (block === 3) return [0.25, 0.5, 0.25]
+  if (block === 5) return [0.0625, 0.25, 0.375, 0.25, 0.0625]
+  if (block === 7) return [0.03125, 0.109375, 0.21875, 0.28125, 0.21875, 0.109375, 0.03125]
+  if (block === 9) return [4, 13, 30, 51, 60, 51, 30, 13, 4].map(v => v / 256)
   const sigma = ((block - 1) * 0.5 - 1) * 0.3 + 0.8
   const center = (block - 1) / 2
   const kernel: number[] = []
@@ -171,9 +180,10 @@ export function computeAdaptiveMeans(
   gray: Uint8Array,
   w: number,
   h: number,
-  method: string,
+  method: AdaptiveMethod,
   block: number,
 ): Float32Array {
+  assertOddBlockSize(block)
   const means = new Float32Array(w * h)
   if (method === 'mean_c') {
     // 边界 BORDER_REPLICATE：先向四周复制 half 圈像素，再取完整 block×block 窗口。
@@ -252,8 +262,8 @@ function toGray(data: Uint8ClampedArray): Uint8Array {
 // means 为邻域统计图缓存（未传时内部现算）；w/h 为图片尺寸
 export function applyAdaptiveThresholdToPixelData(
   data: Uint8ClampedArray,
-  method: string,
-  type: string,
+  method: AdaptiveMethod,
+  type: AdaptiveThresholdType,
   maxval: number,
   block: number,
   c: number,
@@ -261,6 +271,8 @@ export function applyAdaptiveThresholdToPixelData(
   h: number,
   means?: Float32Array,
 ): void {
+  // means 缓存路径的 block 已由 computeAdaptiveMeans 校验过；本函数独立调用时仍需自校验
+  assertOddBlockSize(block)
   const stats = means ?? computeAdaptiveMeans(toGray(data), w, h, method, block)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
