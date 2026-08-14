@@ -40,12 +40,17 @@ gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b)   // BT.601，与 cv2.cvtCo
 3. 取最大 σ² 对应的 t（平局取最小值——与 OpenCV 遍历方向一致）
 4. 输出按 binary 语义：src > t ? maxval : 0
 
-### Triangle 自动阈值（三角法，照 OpenCV thresh.cpp 复现）
+### Triangle 自动阈值（三角法，照 OpenCV thresh.cpp `getThreshVal_Triangle_8u` 逐行复现）
 
-1. 计算 256 级灰度直方图，找最大 bin 位置 maxpos
-2. 若 maxpos 在右半侧（>127），从左往右找第一个非零 bin 作为 minpos；否则从右往左找
-3. 以 minpos、maxpos 为端点的连线，遍历其间所有 bin，找与连线垂直距离最大的 bin，其位置为阈值 t
-4. 输出按 binary 语义：src > t ? maxval : 0
+1. 计算 256 级灰度直方图，找最大 bin 位置 max_ind
+2. 左端点 left_bound：从左往右第一个非零 bin 的位置，然后 **left_bound--（向外扩展一个空 bin，clamp ≥ 0）**；连线经过 (left_bound, 0)
+3. 右端点 right_bound：从右往左（i 从 255 到 1，**不含 index 0**）第一个非零 bin 的位置，然后 **right_bound++（clamp ≤ 255）**
+4. 若 `max_ind - left_bound < right_bound - max_ind`（峰离左端更近）→ **翻转直方图（镜像）**，此时 left_bound 成为新的右端
+5. 遍历 `i` 从 `left_bound+1` 到 `max_ind`（**不含左端点**），找最大未归一化叉积 `a*i + b*hist[i]`，其中 **a = hist[max_ind]（峰值高度，不是峰值索引）**、**b = left_bound - max_ind**；**dist 初始为 0，叉积 ≤ 0 的 bin 不入选**
+6. **thresh--（结果减 1）**；若发生了直方图翻转，**结果需映射回原坐标 `N-1-thresh`**；**不做 0-255 裁剪**（退化情形 cv2 可返回 -1/256，如全平直方图返回 256，此时 binary 语义下全黑，与 cv2 一致）
+7. 输出按 binary 语义：src > t ? maxval : 0
+
+（与 OpenCV 实测对照：200 个随机直方图 + 10 个退化用例全部一致。注意该算法与直觉的"垂直距离最大"不同——叉积系数是峰值高度、负叉积被排除、端点外扩一个空 bin、结果减 1，缺一不可。）
 
 ### cv2.adaptiveThreshold
 

@@ -92,13 +92,39 @@ describe('computeGrayHistogram / Otsu / Triangle', () => {
     expect(computeOtsuThreshold(hist)).toBe(0)
   })
 
-  it('Triangle：单峰右偏直方图阈值在峰右侧', () => {
+  // 以下 Triangle 期望值均为 Python 端 cv2.threshold(THRESH_TRIANGLE) 实测黄金值，
+  // 与 OpenCV thresh.cpp getThreshVal_Triangle_8u 逐行复现的实现比对一致
+  it('Triangle：单峰直方图（峰 150，高斯 σ=30，左侧有空 bin），与 cv2 黄金值 92 一致', () => {
     const hist = new Array(256).fill(0)
-    for (let i = 0; i <= 100; i++) hist[i] = i + 1   // 0..100 递增，峰值 100
-    for (let i = 101; i <= 200; i++) hist[i] = 201 - i // 101..200 递减到 1
-    const t = computeTriangleThreshold(hist)
-    expect(t).toBeGreaterThan(50)
-    expect(t).toBeLessThan(150)
+    for (let i = 0; i < 256; i++) {
+      hist[i] = Math.floor(200 * Math.exp(-((i - 150) ** 2) / (2 * 30 ** 2)))
+    }
+    hist[150] = 200
+    expect(computeTriangleThreshold(hist)).toBe(92)
+  })
+
+  it('Triangle：峰偏左触发镜像翻转（峰 50，高斯 σ=25），与 cv2 黄金值 98 一致', () => {
+    const hist = new Array(256).fill(0)
+    for (let i = 0; i < 256; i++) {
+      hist[i] = Math.floor(180 * Math.exp(-((i - 50) ** 2) / (2 * 25 ** 2)))
+    }
+    hist[50] = 180
+    expect(computeTriangleThreshold(hist)).toBe(98)
+  })
+
+  it('Triangle：左端有空 bin 的单峰直方图，端点外扩/叉积语义生效（cv2 黄金值 9）', () => {
+    // 构造：左端 0-9 为空，10..150 递增到峰 141，151..200 长尾递减
+    // 左缘各点与基线连线共线、简化距离处处相等 → 阈值贴左端点（= 首个非零 bin - 2），cv2 实测 9
+    const hist = new Array(256).fill(0)
+    for (let i = 10; i <= 150; i++) hist[i] = i - 9    // 10..150 递增到 141
+    for (let i = 151; i <= 200; i++) hist[i] = 201 - i // 151..200 递减到 1
+    expect(computeTriangleThreshold(hist)).toBe(9)
+  })
+
+  it('Triangle：全黑图像退化情形与 cv2 一致返回 1（非 0）', () => {
+    const hist = new Array(256).fill(0)
+    hist[0] = 10
+    expect(computeTriangleThreshold(hist)).toBe(1)
   })
 
   it('otsu 类型应用自动阈值 + binary 语义', () => {
