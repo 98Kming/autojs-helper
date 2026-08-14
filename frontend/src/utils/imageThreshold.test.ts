@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   grayValue, applyThresholdToPixelData, computeGrayHistogram,
-  computeOtsuThreshold, computeTriangleThreshold,
+  computeOtsuThreshold, computeTriangleThreshold, applyAdaptiveThresholdToPixelData,
 } from './imageThreshold'
 
 function makePixelData(...pixels: [number, number, number][]): Uint8ClampedArray {
@@ -142,5 +142,83 @@ describe('computeGrayHistogram / Otsu / Triangle', () => {
     // 阈值应介于 10 与 200 之间（两簇分离）
     expect(out[0]).toBe(0)
     expect(out[2]).toBe(255)
+  })
+})
+
+describe('applyAdaptiveThresholdToPixelData - MEAN_C', () => {
+  // 3×3 灰度（RGB 同值）：
+  // [10, 20, 30]
+  // [40, 50, 60]
+  // [70, 80, 90]
+  const pixels: [number, number, number][] = [
+    [10, 10, 10], [20, 20, 20], [30, 30, 30],
+    [40, 40, 40], [50, 50, 50], [60, 60, 60],
+    [70, 70, 70], [80, 80, 80], [90, 90, 90],
+  ]
+
+  // 以下全矩阵期望为 Python 端 cv2.adaptiveThreshold(MEAN_C, BORDER_REPLICATE) 实测黄金值：
+  // C=0 → [[0,0,0],[0,0,255],[255,255,255]]；C=1 → [[0,0,0],[0,255,255],[255,255,255]]
+  // 注意右下 (2,2) 灰度 90 恒为 255：任何邻域均值都 < 90，严格大于恒真
+  it('block=3、C=0：中心 50 的邻域均值为 50，50 > 50 为假 → 0', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary', 255, 3, 0, 3, 3)
+    expect(grayOf(data)).toEqual([
+      0, 0, 0,
+      0, 0, 255,
+      255, 255, 255,
+    ])
+  })
+
+  it('block=3、C=1：中心 50 与邻域均值 50 比较 50 > 49 为真 → 255', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary', 255, 3, 1, 3, 3)
+    expect(grayOf(data)).toEqual([
+      0, 0, 0,
+      0, 255, 255,
+      255, 255, 255,
+    ])
+  })
+
+  it('边界像素按 replicate 处理（clamp 到图像边缘）', () => {
+    // 左上角 (0,0) 灰度 10：block=3 窗口（replicate）=[10,10,20; 10,10,20; 40,40,50]
+    // 均值 = (10*4 + 20*2 + 40*2 + 50) / 9 = 210/9 ≈ 23.33，10 > 23.33 → 0
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary', 255, 3, 0, 3, 3)
+    expect(grayOf(data)[0]).toBe(0)
+  })
+
+  it('binary_inv 取反语义', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'mean_c', 'binary_inv', 255, 3, 1, 3, 3)
+    // 中心 50 > 49 为真 → binary_inv 输出 0；其余输出 255
+    expect(grayOf(data)[4]).toBe(0)
+    expect(grayOf(data)[0]).toBe(255)
+  })
+})
+
+describe('applyAdaptiveThresholdToPixelData - GAUSSIAN_C', () => {
+  const pixels: [number, number, number][] = [
+    [10, 10, 10], [20, 20, 20], [30, 30, 30],
+    [40, 40, 40], [50, 50, 50], [60, 60, 60],
+    [70, 70, 70], [80, 80, 80], [90, 90, 90],
+  ]
+
+  it('block=3：3×3 高斯核（sigma=0.8）卷积中心 ≈ 50，C=0 比较 50>50 为假 → 0', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'gaussian_c', 'binary', 255, 3, 0, 3, 3)
+    expect(grayOf(data)[4]).toBe(0)
+  })
+
+  it('block=3、C=1：中心加权均值≈50 > 49 为真 → 255', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'gaussian_c', 'binary', 255, 3, 1, 3, 3)
+    expect(grayOf(data)[4]).toBe(255)
+  })
+
+  it('边界像素按 replicate 处理', () => {
+    const data = makePixelData(...pixels)
+    applyAdaptiveThresholdToPixelData(data, 'gaussian_c', 'binary', 255, 3, 0, 3, 3)
+    // 角点加权均值 > 10（邻域含更大值），10 > mean 为假 → 0
+    expect(grayOf(data)[0]).toBe(0)
   })
 })

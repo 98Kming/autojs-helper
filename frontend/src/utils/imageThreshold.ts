@@ -124,3 +124,150 @@ export function computeTriangleThreshold(hist: number[]): number {
   if (flipped) thresh = N - 1 - thresh
   return thresh
 }
+
+// 自适应阈值：邻域统计（均值/高斯加权均值）与比较分离。
+// 积分图（MEAN_C）/可分离卷积（GAUSSIAN_C）均只依赖 method+block，
+// 由调用方缓存（见 ImageModule 的 adaptiveStatsCache）。
+
+// 生成归一化一维高斯核，与 OpenCV getGaussianKernel 一致（getGaussianKernelBitExact）：
+// ksize<=9 用固定核表（n=3,5,7 为二项式核，n=9 为 [4,13,30,51,60,...]/256），
+// ksize>9 用默认 sigma 公式（sigma = n*0.15 + 0.35）
+function gaussianKernel1D(block: number): number[] {
+  if (block <= 9) {
+    // OpenCV smooth.dispatch.cpp 固定核表
+    if (block === 3) return [0.25, 0.5, 0.25]
+    if (block === 5) return [0.0625, 0.25, 0.375, 0.25, 0.0625]
+    if (block === 7) return [0.03125, 0.109375, 0.21875, 0.28125, 0.21875, 0.109375, 0.03125]
+    if (block === 9) return [4, 13, 30, 51, 60, 51, 30, 13, 4].map(v => v / 256)
+    return [1] // block === 1
+  }
+  const sigma = ((block - 1) * 0.5 - 1) * 0.3 + 0.8
+  const center = (block - 1) / 2
+  const kernel: number[] = []
+  let sum = 0
+  for (let i = 0; i < block; i++) {
+    const d = i - center
+    const w = Math.exp(-(d * d) / (2 * sigma * sigma))
+    kernel.push(w)
+    sum += w
+  }
+  for (let i = 0; i < block; i++) kernel[i] /= sum
+  return kernel
+}
+
+// cv2 float→uint8 转换（SIMD convert）为 round-half-even 银行家舍入（128.5→128、129.5→130）
+function roundHalfEven(x: number): number {
+  const f = Math.floor(x)
+  const d = x - f
+  return d < 0.5 || (d === 0.5 && f % 2 === 0) ? f : f + 1
+}
+
+// 计算邻域统计图（宽度 w、高度 h 的灰度），返回 Float32Array（行优先）
+export function computeAdaptiveMeans(
+  gray: Uint8Array,
+  w: number,
+  h: number,
+  method: string,
+  block: number,
+): Float32Array {
+  const means = new Float32Array(w * h)
+  if (method === 'mean_c') {
+    // 边界 BORDER_REPLICATE：先向四周复制 half 圈像素，再取完整 block×block 窗口。
+    // （直接 clamp 窗口到图像内部会缩小窗口/改变均值语义，与 cv2 不一致）
+    const half = (block - 1) / 2
+    const pw = w + 2 * half
+    const ph = h + 2 * half
+    const padded = new Uint8Array(pw * ph)
+    for (let y = 0; y < ph; y++) {
+      const sy = Math.max(0, Math.min(h - 1, y - half)) * w
+      for (let x = 0; x < pw; x++) {
+        padded[y * pw + x] = gray[sy + Math.max(0, Math.min(w - 1, x - half))]
+      }
+    }
+    // 积分图（尺寸 (pw+1)×(ph+1)）
+    const integral = new Float64Array((pw + 1) * (ph + 1))
+    for (let y = 0; y < ph; y++) {
+      let rowSum = 0
+      for (let x = 0; x < pw; x++) {
+        rowSum += padded[y * pw + x]
+        integral[(y + 1) * (pw + 1) + x + 1] = integral[y * (pw + 1) + x + 1] + rowSum
+      }
+    }
+    const area = block * block
+    for (let y = 0; y < h; y++) {
+      const y2 = y + block
+      for (let x = 0; x < w; x++) {
+        const x2 = x + block
+        const sum = integral[y2 * (pw + 1) + x2] - integral[y * (pw + 1) + x2]
+          - integral[y2 * (pw + 1) + x] + integral[y * (pw + 1) + x]
+        // cv2 adaptiveThreshold 的 mean 图为 CV_8U（boxFilter 输出饱和取整）
+        means[y * w + x] = Math.round(sum / area)
+      }
+    }
+  } else {
+    // gaussian_c：可分离卷积（水平 + 垂直），边界 replicate（clamp）
+    const kernel = gaussianKernel1D(block)
+    const half = (block - 1) / 2
+    const tmp = new Float64Array(w * h)
+    // 水平
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let acc = 0
+        for (let k = 0; k < block; k++) {
+          const sx = Math.max(0, Math.min(w - 1, x - half + k))
+          acc += gray[y * w + sx] * kernel[k]
+        }
+        tmp[y * w + x] = acc
+      }
+    }
+    // 垂直
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let acc = 0
+        for (let k = 0; k < block; k++) {
+          const sy = Math.max(0, Math.min(h - 1, y - half + k))
+          acc += tmp[sy * w + x] * kernel[k]
+        }
+        // 同 MEAN_C：cv2 的 mean 图为 CV_8U，卷积结果饱和取整（round-half-even）
+        means[y * w + x] = roundHalfEven(acc)
+      }
+    }
+  }
+  return means
+}
+
+function toGray(data: Uint8ClampedArray): Uint8Array {
+  const gray = new Uint8Array(data.length / 4)
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    gray[j] = grayValue(data[i], data[i + 1], data[i + 2])
+  }
+  return gray
+}
+
+// 就地修改 ImageData.data：自适应阈值比较（严格大于）。
+// means 为邻域统计图缓存（未传时内部现算）；w/h 为图片尺寸
+export function applyAdaptiveThresholdToPixelData(
+  data: Uint8ClampedArray,
+  method: string,
+  type: string,
+  maxval: number,
+  block: number,
+  c: number,
+  w: number,
+  h: number,
+  means?: Float32Array,
+): void {
+  const stats = means ?? computeAdaptiveMeans(toGray(data), w, h, method, block)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      const src = grayValue(data[i], data[i + 1], data[i + 2])
+      const hit = src > stats[y * w + x] - c
+      const v = type === 'binary' ? (hit ? maxval : 0) : (hit ? 0 : maxval)
+      data[i] = v
+      data[i + 1] = v
+      data[i + 2] = v
+      data[i + 3] = 255
+    }
+  }
+}
