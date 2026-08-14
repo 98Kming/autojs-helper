@@ -1732,7 +1732,7 @@ function onBlurReset() {
 // ---- 二值化/色差二值化/阈值化/自适应阈值化实时预览 ----
 
 // 自适应邻域统计缓存：只依赖 method+block，C/type/maxval 变化时复用
-let adaptiveStatsCache: { method: string; block: number; means: Float32Array } | null = null
+let adaptiveStatsCache: { method: AdaptiveMethod; block: number; means: Float32Array } | null = null
 
 function applyPreview() {
   if (!isPreviewFn(activeFn.value)) return

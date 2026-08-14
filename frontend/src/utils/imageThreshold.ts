@@ -143,9 +143,10 @@ function assertOddBlockSize(block: number): void {
   }
 }
 
-// 生成归一化一维高斯核，与 OpenCV getGaussianKernel 一致（getGaussianKernelBitExact）：
+// 生成归一化一维高斯核，与 OpenCV adaptiveThreshold 实际核取值一致：
 // ksize 3/5/7/9 用固定核表（3,5,7 为二项式核，9 为 [4,13,30,51,60,...]/256），
 // ksize≥11 用默认 sigma 公式（sigma = n*0.15 + 0.35）。
+// （cv2 8U 走定点路径，与浮点核存在 ±1 取整差异，见文件头对拍声明）
 // 调用方（computeAdaptiveMeans）已校验 block 为 ≥3 的奇数，此处无兜底分支。
 function gaussianKernel1D(block: number): number[] {
   if (block === 3) return [0.25, 0.5, 0.25]
