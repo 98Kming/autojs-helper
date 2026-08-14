@@ -446,6 +446,8 @@ describe('ImageModule - 二值化实时预览', () => {
   })
 })
 
+// 注：jsdom 下 getContext('2d') 抛错、Image.onload 不触发，applyPreview 在守卫处即 return，
+// 本层只验证 UI 装配（v-if/按钮/快捷键）；计算正确性由 utils/imageThreshold.test.ts 纯函数对拍覆盖
 describe('ImageModule - 阈值化/自适应阈值化实时预览', () => {
   it('进入阈值化显示预览 canvas', async () => {
     const wrapper = mount(ImageModule, { attachTo: document.body })

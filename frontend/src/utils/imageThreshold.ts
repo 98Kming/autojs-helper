@@ -250,7 +250,7 @@ export function computeAdaptiveMeans(
   return means
 }
 
-function toGray(data: Uint8ClampedArray): Uint8Array {
+export function toGray(data: Uint8ClampedArray): Uint8Array {
   const gray = new Uint8Array(data.length / 4)
   for (let i = 0, j = 0; i < data.length; i += 4, j++) {
     gray[j] = grayValue(data[i], data[i + 1], data[i + 2])

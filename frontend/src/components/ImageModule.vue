@@ -70,7 +70,7 @@
           @dblclick="resetView"
           draggable="false"
         />
-        <canvas v-if="(activeFn === 'binary' || activeFn === 'interval' || activeFn === 'threshold' || activeFn === 'adaptive') && selectedImage"
+        <canvas v-if="isPreviewActive && selectedImage"
           v-show="!showOriginal"
           ref="binaryPreviewCanvasRef"
           class="binary-preview"
@@ -98,7 +98,7 @@
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
           </label>
-          <button v-if="activeFn === 'binary' || activeFn === 'interval' || activeFn === 'threshold' || activeFn === 'adaptive'"
+          <button v-if="isPreviewActive"
             class="zoom-btn original-toggle"
             title="按住查看原图"
             @mousedown="onShowOriginalDown"
@@ -488,10 +488,13 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
-import { applyThresholdToPixelData, applyAdaptiveThresholdToPixelData, computeAdaptiveMeans,
+import { applyThresholdToPixelData, applyAdaptiveThresholdToPixelData, computeAdaptiveMeans, toGray,
   type ThresholdType, type AdaptiveMethod, type AdaptiveThresholdType } from '@/utils/imageThreshold'
 import { Download, Edit, Delete, Promotion } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
+
+// 实时预览类功能（画布 overlay + 原图切换按钮 + 空格快捷键共用同一判定）
+const isPreviewFn = (fn: string) => fn === 'binary' || fn === 'interval' || fn === 'threshold' || fn === 'adaptive'
 
 interface ImageItem {
   id: string
@@ -527,6 +530,7 @@ const batchVisible = computed(() => selectedIds.size > 0)
 
 const selectedId = ref('1')
 const activeFn = ref('screenshot')
+const isPreviewActive = computed(() => isPreviewFn(activeFn.value))
 
 const images = reactive<ImageItem[]>([
   { id: '1', name: 'screenshot_01.png', time: '今天 14:30', width: 1920, height: 1080, dataUrl: '' },
@@ -551,8 +555,9 @@ const params = reactive({
   crop: { x: 0, y: 0, width: 100, height: 100, filename: '', appendCoords: true },
   ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false },
   grayscale: { filename: '' },
-  threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
-  adaptive: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
+  threshold: { type: 'binary' as ThresholdType, threshold_value: 128, max_value: 255, filename: '' },
+  adaptive: { adaptive_method: 'mean_c' as AdaptiveMethod, threshold_type: 'binary' as AdaptiveThresholdType,
+    max_value: 255, block_size: 11, c_constant: 2, filename: '' },
   binary: { lower: '#000000', upper: '#ffffff', pickTarget: null as 'lower' | 'upper' | null, filename: '' },
   interval: { color: '#888888', interval_value: 16, pickTarget: null as 'color' | null, filename: '' },
   recognize: {
@@ -831,8 +836,8 @@ function buildSourceCanvas(img: ImageItem) {
     sourceCanvas.height = image.height
     const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0)
-    if (activeFn.value === 'binary' || activeFn.value === 'interval'
-      || activeFn.value === 'threshold' || activeFn.value === 'adaptive') {
+    if (isPreviewFn(activeFn.value)) {
+      adaptiveStatsCache = null  // 源图变化，统计缓存失效
       applyPreview()
     }
   }
@@ -1115,7 +1120,7 @@ watch(activeFn, (fn) => {
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
-  if (fn === 'binary' || fn === 'interval' || fn === 'threshold' || fn === 'adaptive') {
+  if (isPreviewFn(fn)) {
     nextTick(() => applyPreview())
   } else {
     clearBinaryPreview()
@@ -1129,8 +1134,7 @@ watch(() => [params.binary.lower, params.binary.upper,
              params.threshold.type, params.threshold.threshold_value, params.threshold.max_value,
              params.adaptive.adaptive_method, params.adaptive.threshold_type,
              params.adaptive.max_value, params.adaptive.block_size, params.adaptive.c_constant], () => {
-  if (activeFn.value === 'binary' || activeFn.value === 'interval'
-    || activeFn.value === 'threshold' || activeFn.value === 'adaptive') {
+  if (isPreviewFn(activeFn.value)) {
     applyPreview()
   }
 })
@@ -1706,8 +1710,7 @@ function onShowOriginalDown() {
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.code !== 'Space') return
-  if (activeFn.value !== 'binary' && activeFn.value !== 'interval'
-    && activeFn.value !== 'threshold' && activeFn.value !== 'adaptive') return
+  if (!isPreviewFn(activeFn.value)) return
   const t = e.target as HTMLElement | null
   if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement
     || t instanceof HTMLSelectElement || t.isContentEditable)) return
@@ -1732,8 +1735,7 @@ function onBlurReset() {
 let adaptiveStatsCache: { method: string; block: number; means: Float32Array } | null = null
 
 function applyPreview() {
-  if (activeFn.value !== 'binary' && activeFn.value !== 'interval'
-    && activeFn.value !== 'threshold' && activeFn.value !== 'adaptive') return
+  if (!isPreviewFn(activeFn.value)) return
   if (!sourceCanvas) return
   const canvas = binaryPreviewCanvasRef.value
   if (!canvas) return
@@ -1766,7 +1768,7 @@ function applyPreview() {
     applyInRangeToPixelData(imgData.data, lower, upper)
   } else if (activeFn.value === 'threshold') {
     const p = params.threshold
-    applyThresholdToPixelData(imgData.data, p.type as ThresholdType, p.threshold_value, p.max_value)
+    applyThresholdToPixelData(imgData.data, p.type, p.threshold_value, p.max_value)
   } else {
     const p = params.adaptive
     const w = sourceCanvas.width
@@ -1775,15 +1777,12 @@ function applyPreview() {
       if (!adaptiveStatsCache || adaptiveStatsCache.method !== p.adaptive_method
         || adaptiveStatsCache.block !== p.block_size) {
         // 重建邻域统计：灰度转换与比较循环分开，统计图只依赖 method+block
-        const gray = new Uint8Array(imgData.data.length / 4)
-        for (let i = 0, j = 0; i < imgData.data.length; i += 4, j++) {
-          gray[j] = Math.round(0.299 * imgData.data[i] + 0.587 * imgData.data[i + 1] + 0.114 * imgData.data[i + 2])
-        }
-        const means = computeAdaptiveMeans(gray, w, h, p.adaptive_method as AdaptiveMethod, p.block_size)
+        const gray = toGray(imgData.data)
+        const means = computeAdaptiveMeans(gray, w, h, p.adaptive_method, p.block_size)
         adaptiveStatsCache = { method: p.adaptive_method, block: p.block_size, means }
       }
-      applyAdaptiveThresholdToPixelData(imgData.data, p.adaptive_method as AdaptiveMethod,
-        p.threshold_type as AdaptiveThresholdType, p.max_value, p.block_size, p.c_constant, w, h,
+      applyAdaptiveThresholdToPixelData(imgData.data, p.adaptive_method,
+        p.threshold_type, p.max_value, p.block_size, p.c_constant, w, h,
         adaptiveStatsCache.means)
     } catch (e) {
       // block_size 偶数等非法参数会抛错：不画 canvas，保持上次内容
