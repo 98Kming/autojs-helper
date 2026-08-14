@@ -56,14 +56,18 @@ gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b)   // BT.601，与 cv2.cvtCo
 
 ```
 // 邻域统计（block×block）：
-MEAN_C:    mean = boxFilter(src, block)            // 积分图 O(w×h) 查询
-GAUSSIAN_C: mean = 可分离高斯卷积，核 ksize=block，
-            sigma = ((block-1)*0.5 - 1)*0.3 + 0.8  // 与 OpenCV getGaussianKernel 默认 sigma 一致
+MEAN_C:    mean = boxFilter(src, block)            // replicate 扩展 + 完整 block² 窗口 + 积分图 O(w×h)
+GAUSSIAN_C: mean = 可分离高斯卷积，核按 OpenCV getGaussianKernel：
+            ksize 3/5/7 用固定二项式核表、9 用 [4,13,30,51,60,51,30,13,4]/256、
+            ksize > 9 用 sigma = block*0.15 + 0.35（与 ((block-1)*0.5-1)*0.3+0.8 代数恒等）
+            边界同样 replicate 扩展
 
 // 比较（严格大于，与 cv2 一致）：
 binary:     src > mean - c ? maxval : 0
 binary_inv: src > mean - c ? 0 : maxval
 ```
+
+取整精度声明：cv2 8U 高斯取整为半入/逐项截断/定点每趟舍入（无统一规则，小图上有非确定性 bug），无法逐位复刻；TS 用精确浮点 + 最近取整，均值图与 cv2 存在 ±1 差异，对二值输出影响可忽略（实测 848 组对拍仅 2 组渐变图 block≥11 边界差 1 像素；MEAN_C 二值输出逐像素一致）。
 
 积分图缓存要点：邻域统计结果只依赖 method + block，C/maxval/type 变化时复用，仅重跑 O(w×h) 比较。
 

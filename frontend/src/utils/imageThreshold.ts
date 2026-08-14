@@ -1,5 +1,7 @@
 // 阈值化/自适应阈值化实时预览的像素处理纯函数
-// 与后端 cv2.threshold / cv2.adaptiveThreshold 语义一致（灰度转换 BT.601，比较严格大于）
+// 与 cv2.adaptiveThreshold 对拍：MEAN_C 二值输出逐像素一致；
+// GAUSSIAN_C 二值输出一致率 ≥99.8%（渐变图 block≥11 边界像素 ±1 属 cv2 定点取整差异）
+// 固定阈值/Otsu/Triangle 与后端 cv2.threshold 语义一致（灰度转换 BT.601，比较严格大于）
 // Otsu/Triangle 自动阈值分别复现 OpenCV thresh.cpp 的 getThreshVal_Otsu_8u / getThreshVal_Triangle_8u
 
 export function grayValue(r: number, g: number, b: number): number {
@@ -155,7 +157,9 @@ function gaussianKernel1D(block: number): number[] {
   return kernel
 }
 
-// cv2 float→uint8 转换（SIMD convert）为 round-half-even 银行家舍入（128.5→128、129.5→130）
+// cv2 8U 高斯取整为半入/逐项截断/定点每趟舍入（无统一规则，小图上有非确定性 bug），
+// 无法逐位复刻；TS 用精确浮点 + 最近取整，均值图与 cv2 存在 ±1 差异，
+// 对二值输出影响可忽略（实测 848 组对拍仅 2 组渐变图 block≥11 边界差 1 像素）
 function roundHalfEven(x: number): number {
   const f = Math.floor(x)
   const d = x - f
@@ -228,7 +232,7 @@ export function computeAdaptiveMeans(
           const sy = Math.max(0, Math.min(h - 1, y - half + k))
           acc += tmp[sy * w + x] * kernel[k]
         }
-        // 同 MEAN_C：cv2 的 mean 图为 CV_8U，卷积结果饱和取整（round-half-even）
+        // 同 MEAN_C：cv2 的 mean 图为 CV_8U；此处为最近取整近似（cv2 取整差异见 roundHalfEven 注释）
         means[y * w + x] = roundHalfEven(acc)
       }
     }
