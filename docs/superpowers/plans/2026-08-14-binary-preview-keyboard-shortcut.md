@@ -118,7 +118,7 @@ describe('ImageModule - 按住看原图 - 空格快捷键', () => {
 - [ ] **步骤 2：运行测试验证失败**
 
 运行：`cd frontend && npx vitest run src/components/ImageModule.test.ts -t "空格快捷键"`
-预期：FAIL，4 个用例全部失败（keydown 后 overlay 仍可见——监听未实现）
+预期：3 个用例 FAIL（it.each 展开的「二值化」「色差二值化」按住显示原图 + 「窗口失焦恢复」——监听未实现，keydown 后 overlay 仍可见）；「输入框聚焦不触发」是防护性断言，无实现时天然 PASS，属正常
 
 ### 任务 2：实现空格快捷键
 
