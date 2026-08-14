@@ -13,6 +13,7 @@ import urllib.request
 import urllib.error
 from enum import Enum
 from typing import Callable, Optional
+from urllib.parse import quote
 
 
 class ConnectionState(Enum):
@@ -287,6 +288,41 @@ class DeviceConnection:
             raise ConnectionError(f"ocr 失败: {msg}") from e
         except Exception as e:
             raise ConnectionError(f"ocr 失败: {e}") from e
+
+    def upload_file(self, target_dir: str, filename: str, data: bytes,
+                    timeout: float = 60.0) -> dict:
+        """POST /upload 上传图片到设备存储
+
+        Args:
+            target_dir: 设备端目标目录（绝对路径）
+            filename: 目标文件名
+            data: 图片原始字节
+            timeout: 超时秒数（大图传输预留）
+
+        Returns:
+            dict: {"success": True, "path": "..."}
+                  或 {"success": False, "error": "..."}
+
+        Raises:
+            ConnectionError
+        """
+        url = f"{self.base_url}/upload?dir={quote(target_dir, safe='')}&name={quote(filename, safe='')}"
+        try:
+            req = urllib.request.Request(url, data=data, method="POST")
+            req.add_header("Content-Type", "application/octet-stream")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                resp_json = json.loads(e.read().decode("utf-8", errors="replace"))
+                detail = resp_json.get("error") or resp_json.get("message", "")
+            except Exception:
+                pass
+            msg = detail or f"HTTP {e.code}"
+            raise ConnectionError(f"upload 失败: {msg}") from e
+        except Exception as e:
+            raise ConnectionError(f"upload 失败: {e}") from e
 
     def get_device_info(self) -> dict:
         """GET /info 获取扩展设备信息

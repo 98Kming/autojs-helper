@@ -82,6 +82,11 @@ declare global {
           device_id: string; success: boolean; texts: { text: string; confidence: number | null; bounds: { left: number; top: number; right: number; bottom: number } | null }[]; image_base64: string | null; image_width: number | null; image_height: number | null; error: string | null
         }>
 
+        // 发送到设备
+        send_image_to_device: (device_id: string, img_id: string, target_dir: string) => Promise<{
+          device_id: string; success: boolean; path?: string | null; error?: string | null
+        }>
+
         // 勾选状态
         set_selected: (device_id: string, selected: boolean) => Promise<Record<string, unknown>>
       }

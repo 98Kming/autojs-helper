@@ -346,3 +346,28 @@ class TestIntervalImage:
         result = root_api.interval_image(red_img, "#ff0000", 16, filename="custom_interval.png")
         assert result["success"]
         assert result["filename"] == "custom_interval.png"
+
+
+class TestRootAPISendImage:
+    """send_image_to_device 转发层测试(入口层回归重点)"""
+
+    def test_send_image_to_device_forwards(self, root_api):
+        """device_id/img_id/target_dir 透传,image_api 注入 self._image"""
+        root_api._script.send_image_to_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True,
+            "path": "/sdcard/AutoJS6/images/a.png", "error": None,
+        })
+        result = root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
+        assert result["success"] is True
+        root_api._script.send_image_to_device.assert_called_once_with(
+            "dev1", "a.png", "/sdcard/AutoJS6/images", image_api=mock.ANY)
+
+    def test_send_image_to_device_error_forwarded(self, root_api):
+        """设备端失败时错误原样返回,不抛异常"""
+        root_api._script.send_image_to_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False,
+            "path": None, "error": "upload 失败: 端点不存在",
+        })
+        result = root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
+        assert result["success"] is False
+        assert "端点不存在" in result["error"]

@@ -47,6 +47,7 @@
             <div class="batch-label">已选 {{ selectedIds.size }} 张</div>
             <div class="batch-buttons">
               <el-button size="small" @click="batchDownload">下载</el-button>
+              <el-button size="small" @click="batchSendToDevice">发送到设备</el-button>
               <el-button size="small" type="danger" @click="batchDelete">删除</el-button>
             </div>
           </div>
@@ -455,6 +456,10 @@
           <el-icon><Download /></el-icon>
           <span>下载</span>
         </div>
+        <div class="context-menu-item" @click="ctxSendToDevice">
+          <el-icon><Promotion /></el-icon>
+          <span>发送到设备</span>
+        </div>
         <div class="context-menu-item" @click="ctxRename">
           <el-icon><Edit /></el-icon>
           <span>重命名</span>
@@ -476,7 +481,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
-import { Download, Edit, Delete } from '@element-plus/icons-vue'
+import { Download, Edit, Delete, Promotion } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
 
 interface ImageItem {
@@ -1199,6 +1204,72 @@ async function batchDownload() {
   } else {
     ElMessage.info('下载功能需要 pywebview 环境')
   }
+}
+
+// ---- 发送到设备 ----
+async function sendImagesToDevices(ids: string[]) {
+  if (ids.length === 0) return
+  const deviceIds = [...deviceSelectedIds.value]
+  if (deviceIds.length === 0) {
+    ElMessage.warning('请先在设备面板中勾选设备')
+    return
+  }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('发送功能需要 pywebview 环境'); return }
+
+  let targetDir = '/sdcard/AutoJS6/images'
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '输入设备端目标目录（绝对路径）：',
+      '发送到设备',
+      {
+        inputValue: targetDir,
+        confirmButtonText: '发送',
+        cancelButtonText: '取消',
+      }
+    )
+    targetDir = value
+  } catch {
+    return // 用户取消
+  }
+  if (!targetDir.startsWith('/')) {
+    ElMessage.warning('目录必须是绝对路径（以 / 开头）')
+    return
+  }
+
+  const total = ids.length * deviceIds.length
+  let successCount = 0
+  try {
+    for (const imgId of ids) {
+      const results = await Promise.all(deviceIds.map(device_id =>
+        api.send_image_to_device(device_id, imgId, targetDir)
+      ))
+      for (const r of results) {
+        if (r.success) {
+          successCount++
+        } else {
+          ElMessage.error(`设备 ${r.device_id.slice(0, 8)} 发送 ${imgId} 失败: ${r.error || '未知错误'}`)
+        }
+      }
+    }
+  } catch (e) {
+    ElMessage.error('发送失败: ' + String(e))
+    return
+  }
+  if (successCount > 0) {
+    ElMessage.success(`已发送 ${successCount}/${total} 份到设备`)
+  }
+}
+
+async function batchSendToDevice() {
+  await sendImagesToDevices([...selectedIds])
+}
+
+async function ctxSendToDevice() {
+  const row = contextMenu.row
+  if (!row) return
+  closeContextMenu()
+  await sendImagesToDevices([row.id])
 }
 
 // ---- 上传功能 ----

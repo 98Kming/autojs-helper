@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import ImageModule from './ImageModule.vue'
 import { useDevices } from '@/composables/useDevices'
 
@@ -26,6 +27,7 @@ beforeEach(() => {
       save_image: vi.fn().mockResolvedValue({ success: true }),
       screenshot_multi: vi.fn().mockResolvedValue([]),
       find_image_on_device: vi.fn(),
+      send_image_to_device: vi.fn().mockResolvedValue({ device_id: '', success: true, path: null, error: null }),
     },
   }
 })
@@ -72,6 +74,32 @@ describe('ImageModule - 表格自适应高度', () => {
     // 批量栏出现
     expect(wrapper.find('.batch-bar').exists()).toBe(true)
     expect(wrapper.text()).toContain('已选 1 张')
+  })
+
+  it('批量操作栏包含「发送到设备」按钮', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    expect(wrapper.find('.batch-bar').text()).toContain('发送到设备')
+  })
+
+  it('右键菜单包含「发送到设备」项', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    const row = { id: '1', name: 'a.png' }
+    await table.vm.$emit('row-contextmenu', row, null, { preventDefault: () => {}, clientX: 100, clientY: 100 })
+    await nextTick()
+
+    // 右键菜单通过 <teleport to="body"> 渲染，wrapper.find 查不到，需查 document
+    expect(document.querySelector('.context-menu')!.textContent).toContain('发送到设备')
   })
 
   it('取色功能按钮存在', async () => {
@@ -414,6 +442,48 @@ describe('ImageModule - 二值化实时预览', () => {
     await nextTick()
 
     expect(wrapper.find('.binary-preview').exists()).toBe(false)
+  })
+})
+
+describe('ImageModule - 发送到设备', () => {
+  afterEach(() => {
+    // 还原 ElMessageBox.prompt 的 spy，避免影响其他用例
+    vi.restoreAllMocks()
+  })
+
+  it('批量发送：勾选设备后向 send_image_to_device 透传参数并汇总提示', async () => {
+    // 勾选设备（selectedIds 由 devices 的 selected 字段推导）
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    // mock 目录输入弹窗（组件会 await prompt 的结果）
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/test' } as any)
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    // 选中一张图片，批量操作栏出现
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    // 触发「发送到设备」
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    // prompt 弹窗请求目标目录，随后透传 device_id / img_id / target_dir
+    expect(promptSpy).toHaveBeenCalled()
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/test')
+    // 汇总提示按传输份数计数（1 张 × 1 台 = 1 份）
+    expect(document.body.textContent).toContain('已发送 1/1 份到设备')
   })
 })
 

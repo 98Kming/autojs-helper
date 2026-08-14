@@ -259,6 +259,113 @@ class TestCodeExec:
         assert result["texts"] == []
         assert result["error"] is not None
 
+    def test_send_image_to_device_success(self, api, mock_server, image_api):
+        """成功发送：设备端收到原始图片字节与编码后的目录"""
+        host, port, _ = mock_server
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("template.png", b64)
+
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "template.png", "/sdcard/AutoJS6/images", image_api=image_api)
+        assert result["success"] is True
+        assert result["path"] == "/sdcard/AutoJS6/images/template.png"
+        assert result["error"] is None
+        path, body = mock_server[2].RequestHandlerClass.upload_log[-1]
+        assert "dir=%2Fsdcard%2FAutoJS6%2Fimages" in path
+        assert "name=template.png" in path
+        assert body == minimal_png  # 与保存的图片字节一致
+
+    def test_send_image_to_device_device_not_found(self, api):
+        with pytest.raises(ValueError, match="设备不在线或不存在"):
+            api.send_image_to_device("nonexistent", "a.png", "/sdcard/AutoJS6/images")
+
+    def test_send_image_to_device_image_missing(self, api, mock_server, image_api):
+        """图片不存在返回失败而非抛异常"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "missing.png", "/sdcard/AutoJS6/images", image_api=image_api)
+        assert result["success"] is False
+        assert result["error"] is not None
+
+    def test_send_image_to_device_no_image_api(self, api, mock_server):
+        """缺 image_api 返回明确错误"""
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
+        assert result["success"] is False
+        assert result["error"] == "缺少 image_api"
+
+    def test_send_image_to_device_connection_error(self, api, mock_server, image_api):
+        """连接失败返回错误 dict 而非抛异常（请求真正发出后才触发 ConnectionError）"""
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("a.png", b64)
+
+        api.add_device_connection("dev2", "127.0.0.1", 1)
+        result = api.send_image_to_device("dev2", "a.png", "/sdcard/AutoJS6/images", image_api=image_api)
+        assert result["success"] is False
+        assert result["error"] is not None
+        # 必须真的走到连接层（区别于图片缺失分支的提前返回）
+        assert "文件不存在" not in result["error"]
+        assert result["path"] is None
+
+    def test_send_image_to_device_device_error(self, api, mock_server, image_api):
+        """设备端返回失败时透传 error，而非误报成功"""
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("fail.png", b64)
+
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "fail.png", "/sdcard/AutoJS6/images", image_api=image_api)
+        assert result["success"] is False
+        assert result["error"] == "磁盘空间不足"
+        assert result["path"] is None
+
+    def test_send_image_to_device_name_encoded(self, api, mock_server, image_api):
+        """含中文/空格的文件名应 URL 编码后透传到请求 URL"""
+        host, port, _ = mock_server
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        from urllib.parse import quote
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("模板 图.png", b64)
+
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "模板 图.png", "/sdcard/AutoJS6/images", image_api=image_api)
+        assert result["success"] is True
+        path, _ = mock_server[2].RequestHandlerClass.upload_log[-1]
+        assert f"name={quote('模板 图.png', safe='')}" in path
+        assert "%20" in path  # 空格确实被编码
+
 
 # --- Mock HTTP Server ---
 
@@ -268,6 +375,7 @@ def mock_server():
 
     class Handler(BaseHTTPRequestHandler):
         find_log: list = []  # 记录收到的 /find-image 请求体
+        upload_log: list = []  # 记录收到的 (path, body_bytes)
 
         def do_GET(self):
             if self.path == "/ping":
@@ -319,6 +427,19 @@ def mock_server():
                     "image_width": 1080,
                     "image_height": 2400,
                 }).encode()
+                self._send_json(200, data)
+            elif self.path.startswith("/upload?"):
+                from urllib.parse import parse_qs
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                type(self).upload_log.append((self.path, body))
+                name = parse_qs(self.path.split("?", 1)[1]).get("name", [""])[0]
+                if "fail" in name:
+                    data = json.dumps({"success": False, "error": "磁盘空间不足"}).encode()
+                else:
+                    data = json.dumps({
+                        "success": True,
+                        "path": "/sdcard/AutoJS6/images/template.png",
+                    }).encode()
                 self._send_json(200, data)
             else:
                 self.send_response(404)

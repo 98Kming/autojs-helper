@@ -50,6 +50,20 @@ python deploy_server.py 8t --push
 | `--db` | `~/.autojs-helper/devices.db` | 设备库路径 |
 | `--push` | 关闭 | 强制反向传输模式 |
 
+## 设备端端点(autojs-server.js 9319 端口)
+
+| 端点 | 方法 | 说明 |
+|---|---|---|
+| `/ping` | GET | 心跳与设备信息 |
+| `/info` | GET | 扩展设备信息(电量、WiFi 等) |
+| `/exec` | POST | 执行 AutoJS 代码 |
+| `/screenshot` | GET | 全屏截图(JPEG 二进制) |
+| `/find-image` | POST | 屏幕匹配模板图 |
+| `/ocr` | POST | 文字识别(截图或指定图片) |
+| `/upload?dir=<URL编码目录>&name=<URL编码文件名>` | POST | 上传图片到设备存储(body 为原始字节),同名自动重名 `xxx_1.png` |
+
+`/upload` 用于「发送图片到设备」功能：PC 把图片库图片二进制直传保存到设备目录，设备端脚本可 `images.read(path)` 本地引用。旧版设备端无此端点，调用返回 404，需重新部署。
+
 ## 手动流程（脚本不可用时的备选）
 
 1. **PC 起 HTTP 服务**（项目根目录）：
