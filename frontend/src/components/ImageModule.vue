@@ -71,6 +71,7 @@
           draggable="false"
         />
         <canvas v-if="(activeFn === 'binary' || activeFn === 'interval') && selectedImage"
+          v-show="!showOriginal"
           ref="binaryPreviewCanvasRef"
           class="binary-preview"
           :style="imgStyle" />
@@ -97,6 +98,12 @@
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
           </label>
+          <button v-if="activeFn === 'binary' || activeFn === 'interval'"
+            class="zoom-btn original-toggle"
+            title="按住查看原图"
+            @mousedown="onShowOriginalDown"
+            @mouseup="showOriginal = false"
+            @mouseleave="showOriginal = false">原图</button>
           <span class="size-info">
             原图 {{ selectedImage.width }}×{{ selectedImage.height }}
             <span v-if="zoomLevel !== 1" class="scaled-size">
@@ -626,6 +633,7 @@ const zoomLevel = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
 const panOffset = ref({ x: 0, y: 0 })
 const magnifierEnabled = ref(true)
+const showOriginal = ref(false)
 const mouseOnImage = ref(false)
 const cursorPixel = ref({ x: 0, y: 0 })
 const cursorColor = ref('#000000')
@@ -1085,6 +1093,7 @@ watch(activeFn, (fn) => {
   // 离开二值化/色差二值化 → 退出吸取模式
   params.binary.pickTarget = null
   params.interval.pickTarget = null
+  showOriginal.value = false
   filenameCustomized.value = false
   updateSuggestedFilename()
   // 离开识图 → 清空结果
@@ -1674,6 +1683,17 @@ function onCropMouseUp() {
 function onCropMouseLeave() {
   isCropping.value = false
   mouseOnImage.value = false
+}
+
+// ---- 按住看原图 ----
+function onShowOriginalDown() {
+  showOriginal.value = true
+  // 按住后拖出按钮再松手时 mouseup 不会落在按钮上：挂 window 一次性监听兜底
+  const release = () => {
+    showOriginal.value = false
+    window.removeEventListener('mouseup', release)
+  }
+  window.addEventListener('mouseup', release)
 }
 
 // ---- 二值化/色差二值化实时预览 ----

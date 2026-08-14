@@ -445,6 +445,55 @@ describe('ImageModule - 二值化实时预览', () => {
   })
 })
 
+describe('ImageModule - 按住看原图', () => {
+  it('「原图」按钮仅在二值化/色差二值化功能下存在', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    // 默认截图功能：无按钮
+    expect(wrapper.find('.original-toggle').exists()).toBe(false)
+
+    // 进入二值化：按钮出现
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.original-toggle').exists()).toBe(true)
+
+    // 切到色差二值化：按钮仍存在
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('色差二值化'))!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.original-toggle').exists()).toBe(true)
+
+    // 离开二值化功能：按钮消失
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('.original-toggle').exists()).toBe(false)
+  })
+
+  it('按住显示原图（overlay 隐藏），window mouseup 后恢复预览', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('二值化'))!.trigger('click')
+    await nextTick()
+    await nextTick() // watch(activeFn) → nextTick(applyBinaryPreview)
+
+    const overlay = wrapper.find('.binary-preview')
+    expect(overlay.isVisible()).toBe(true)
+
+    // mousedown → overlay 隐藏（原图露出）
+    await wrapper.find('.original-toggle').trigger('mousedown')
+    await nextTick()
+    expect(overlay.isVisible()).toBe(false)
+
+    // 模拟按住后拖出按钮再松手（window 级 mouseup 兜底）
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await nextTick()
+    expect(overlay.isVisible()).toBe(true)
+  })
+})
+
 describe('ImageModule - 发送到设备', () => {
   afterEach(() => {
     // 还原 ElMessageBox.prompt 的 spy，避免影响其他用例
