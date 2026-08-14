@@ -41,12 +41,14 @@ keydown 时检查 `e.target`：`HTMLInputElement`/`HTMLTextAreaElement`/`HTMLSel
 
 新增 describe「按住看原图 - 空格快捷键」，4 条用例：
 
-1. binary 功能下：keydown Space → `.binary-preview` 不可见；keyup Space → 恢复可见
+1. binary/interval 功能下（it.each 覆盖两个功能）：keydown Space → `.binary-preview` 不可见；keyup Space → 恢复可见
 2. 焦点在 input 元素时 keydown Space 不触发（overlay 仍可见）
-3. 非 binary/interval 功能（如默认截图）keydown Space 不触发
-4. keydown Space 后 window blur → overlay 恢复可见
+3. keydown Space 后 window blur → overlay 恢复可见
+4. keydown Space 阻止默认行为（`evt.defaultPrevented === true`，防页面滚动/焦点在按钮上时误触发 click）
 
-测试模拟：`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))`；焦点元素用 `document.body` 内 mount 的 input 并 focus 模拟。
+测试模拟：`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))`；焦点元素用 `document.body` 内 mount 的 input 并 focus 模拟；input 聚焦用例把 keydown 派发到 input 上（`bubbles: true`）冒泡到 window 监听，模拟真实路径。
+
+注：初稿的「非 binary/interval 功能按空格不触发」用例已移除——`showOriginal` 未 `defineExpose` 无法直接断言，且非 binary/interval 功能下 `.binary-preview` 本身不渲染（断言恒真），无区分力；该行为由实现中的 `activeFn` 守卫（配合代码审查）覆盖。
 
 ## 非目标（YAGNI）
 
