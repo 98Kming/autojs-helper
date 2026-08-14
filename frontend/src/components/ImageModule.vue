@@ -70,7 +70,7 @@
           @dblclick="resetView"
           draggable="false"
         />
-        <canvas v-if="(activeFn === 'binary' || activeFn === 'interval') && selectedImage"
+        <canvas v-if="(activeFn === 'binary' || activeFn === 'interval' || activeFn === 'threshold' || activeFn === 'adaptive') && selectedImage"
           v-show="!showOriginal"
           ref="binaryPreviewCanvasRef"
           class="binary-preview"
@@ -98,7 +98,7 @@
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
           </label>
-          <button v-if="activeFn === 'binary' || activeFn === 'interval'"
+          <button v-if="activeFn === 'binary' || activeFn === 'interval' || activeFn === 'threshold' || activeFn === 'adaptive'"
             class="zoom-btn original-toggle"
             title="按住查看原图"
             @mousedown="onShowOriginalDown"
@@ -278,7 +278,7 @@
               <div class="param-row">
                 <div class="param-group half">
                   <label class="param-label">块大小</label>
-                  <el-input-number v-model="params.adaptive.block_size" size="small" :min="3" :step="2" controls-position="right" />
+                  <el-input-number v-model="params.adaptive.block_size" size="small" :min="3" :max="101" :step="2" controls-position="right" />
                 </div>
                 <div class="param-group half">
                   <label class="param-label">C 常数</label>
@@ -488,6 +488,8 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
+import { applyThresholdToPixelData, applyAdaptiveThresholdToPixelData, computeAdaptiveMeans,
+  type ThresholdType, type AdaptiveMethod, type AdaptiveThresholdType } from '@/utils/imageThreshold'
 import { Download, Edit, Delete, Promotion } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
 
@@ -829,8 +831,9 @@ function buildSourceCanvas(img: ImageItem) {
     sourceCanvas.height = image.height
     const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0)
-    if (activeFn.value === 'binary' || activeFn.value === 'interval') {
-      applyBinaryPreview()
+    if (activeFn.value === 'binary' || activeFn.value === 'interval'
+      || activeFn.value === 'threshold' || activeFn.value === 'adaptive') {
+      applyPreview()
     }
   }
   image.src = img.dataUrl
@@ -1112,18 +1115,23 @@ watch(activeFn, (fn) => {
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
-  if (fn === 'binary' || fn === 'interval') {
-    nextTick(() => applyBinaryPreview())
+  if (fn === 'binary' || fn === 'interval' || fn === 'threshold' || fn === 'adaptive') {
+    nextTick(() => applyPreview())
   } else {
     clearBinaryPreview()
+    adaptiveStatsCache = null
   }
 })
 
-// 二值化/色差二值化参数变更 → 重算实时预览
+// 预览功能参数变更 → 重算实时预览
 watch(() => [params.binary.lower, params.binary.upper,
-             params.interval.color, params.interval.interval_value], () => {
-  if (activeFn.value === 'binary' || activeFn.value === 'interval') {
-    applyBinaryPreview()
+             params.interval.color, params.interval.interval_value,
+             params.threshold.type, params.threshold.threshold_value, params.threshold.max_value,
+             params.adaptive.adaptive_method, params.adaptive.threshold_type,
+             params.adaptive.max_value, params.adaptive.block_size, params.adaptive.c_constant], () => {
+  if (activeFn.value === 'binary' || activeFn.value === 'interval'
+    || activeFn.value === 'threshold' || activeFn.value === 'adaptive') {
+    applyPreview()
   }
 })
 
@@ -1698,7 +1706,8 @@ function onShowOriginalDown() {
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.code !== 'Space') return
-  if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
+  if (activeFn.value !== 'binary' && activeFn.value !== 'interval'
+    && activeFn.value !== 'threshold' && activeFn.value !== 'adaptive') return
   const t = e.target as HTMLElement | null
   if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement
     || t instanceof HTMLSelectElement || t.isContentEditable)) return
@@ -1717,37 +1726,74 @@ function onBlurReset() {
   showOriginal.value = false
 }
 
-// ---- 二值化/色差二值化实时预览 ----
-function applyBinaryPreview() {
-  if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
+// ---- 二值化/色差二值化/阈值化/自适应阈值化实时预览 ----
+
+// 自适应邻域统计缓存：只依赖 method+block，C/type/maxval 变化时复用
+let adaptiveStatsCache: { method: string; block: number; means: Float32Array } | null = null
+
+function applyPreview() {
+  if (activeFn.value !== 'binary' && activeFn.value !== 'interval'
+    && activeFn.value !== 'threshold' && activeFn.value !== 'adaptive') return
   if (!sourceCanvas) return
   const canvas = binaryPreviewCanvasRef.value
   if (!canvas) return
-  let lower: RGB | null = null
-  let upper: RGB | null = null
-  if (activeFn.value === 'binary') {
-    lower = parseHex(params.binary.lower)
-    upper = parseHex(params.binary.upper)
+  const imgData = (() => {
+    try {
+      const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+      return srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+    } catch (e) {
+      // jsdom 测试环境不支持 getImageData，捕获并告警；生产环境正常
+      console.warn('预览失败', e)
+      return null
+    }
+  })()
+  if (!imgData) return
+  if (activeFn.value === 'binary' || activeFn.value === 'interval') {
+    let lower: RGB | null = null
+    let upper: RGB | null = null
+    if (activeFn.value === 'binary') {
+      lower = parseHex(params.binary.lower)
+      upper = parseHex(params.binary.upper)
+    } else {
+      const c = parseHex(params.interval.color)
+      if (c) {
+        const range = intervalToRange(c, params.interval.interval_value)
+        lower = range.lower
+        upper = range.upper
+      }
+    }
+    if (!lower || !upper) return
+    applyInRangeToPixelData(imgData.data, lower, upper)
+  } else if (activeFn.value === 'threshold') {
+    const p = params.threshold
+    applyThresholdToPixelData(imgData.data, p.type as ThresholdType, p.threshold_value, p.max_value)
   } else {
-    const c = parseHex(params.interval.color)
-    if (c) {
-      const range = intervalToRange(c, params.interval.interval_value)
-      lower = range.lower
-      upper = range.upper
+    const p = params.adaptive
+    const w = sourceCanvas.width
+    const h = sourceCanvas.height
+    try {
+      if (!adaptiveStatsCache || adaptiveStatsCache.method !== p.adaptive_method
+        || adaptiveStatsCache.block !== p.block_size) {
+        // 重建邻域统计：灰度转换与比较循环分开，统计图只依赖 method+block
+        const gray = new Uint8Array(imgData.data.length / 4)
+        for (let i = 0, j = 0; i < imgData.data.length; i += 4, j++) {
+          gray[j] = Math.round(0.299 * imgData.data[i] + 0.587 * imgData.data[i + 1] + 0.114 * imgData.data[i + 2])
+        }
+        const means = computeAdaptiveMeans(gray, w, h, p.adaptive_method as AdaptiveMethod, p.block_size)
+        adaptiveStatsCache = { method: p.adaptive_method, block: p.block_size, means }
+      }
+      applyAdaptiveThresholdToPixelData(imgData.data, p.adaptive_method as AdaptiveMethod,
+        p.threshold_type as AdaptiveThresholdType, p.max_value, p.block_size, p.c_constant, w, h,
+        adaptiveStatsCache.means)
+    } catch (e) {
+      // block_size 偶数等非法参数会抛错：不画 canvas，保持上次内容
+      console.warn('自适应阈值化预览失败', e)
+      return
     }
   }
-  if (!lower || !upper) return
-  try {
-    const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
-    const imgData = srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
-    applyInRangeToPixelData(imgData.data, lower, upper)
-    canvas.width = sourceCanvas.width
-    canvas.height = sourceCanvas.height
-    canvas.getContext('2d')!.putImageData(imgData, 0, 0)
-  } catch (e) {
-    // jsdom 测试环境不支持 getImageData，捕获并告警；生产环境正常
-    console.warn('二值化预览失败', e)
-  }
+  canvas.width = sourceCanvas.width
+  canvas.height = sourceCanvas.height
+  canvas.getContext('2d')!.putImageData(imgData, 0, 0)
 }
 
 function clearBinaryPreview() {

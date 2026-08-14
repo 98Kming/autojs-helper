@@ -438,15 +438,77 @@ describe('ImageModule - 二值化实时预览', () => {
     await nextTick()
     expect(wrapper.find('.binary-preview').exists()).toBe(true)
 
-    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('灰度化'))!.trigger('click')
+    await nextTick()
     await nextTick()
 
     expect(wrapper.find('.binary-preview').exists()).toBe(false)
   })
 })
 
+describe('ImageModule - 阈值化/自适应阈值化实时预览', () => {
+  it('进入阈值化显示预览 canvas', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(false)
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(true)
+  })
+
+  it('进入自适应阈值化显示预览 canvas', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('自适应阈值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').exists()).toBe(true)
+  })
+
+  it('阈值化下「原图」按钮存在，空格快捷键生效', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.original-toggle').exists()).toBe(true)
+
+    const overlay = wrapper.find('.binary-preview')
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    await nextTick()
+    expect(overlay.isVisible()).toBe(false)
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }))
+    await nextTick()
+    expect(overlay.isVisible()).toBe(true)
+  })
+
+  it('自适应阈值化下「原图」按钮存在', async () => {
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('自适应阈值化'))!.trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.original-toggle').exists()).toBe(true)
+  })
+})
+
 describe('ImageModule - 按住看原图', () => {
-  it('「原图」按钮仅在二值化/色差二值化功能下存在', async () => {
+  it('「原图」按钮在预览功能下存在，离开预览功能隐藏', async () => {
     const wrapper = mount(ImageModule, { attachTo: document.body })
     await new Promise(r => setTimeout(r, 50))
     await nextTick()
@@ -464,8 +526,8 @@ describe('ImageModule - 按住看原图', () => {
     await nextTick()
     expect(wrapper.find('.original-toggle').exists()).toBe(true)
 
-    // 离开二值化功能：按钮消失
-    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    // 离开预览功能：按钮消失
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('灰度化'))!.trigger('click')
     await nextTick()
     expect(wrapper.find('.original-toggle').exists()).toBe(false)
   })
@@ -648,7 +710,8 @@ describe('ImageModule - 色差二值化', () => {
     await nextTick()
     expect(wrapper.find('.binary-preview').exists()).toBe(true)
 
-    await wrapper.findAll('.fn-btn').find(b => b.text().includes('阈值化'))!.trigger('click')
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes('灰度化'))!.trigger('click')
+    await nextTick()
     await nextTick()
     expect(wrapper.find('.binary-preview').exists()).toBe(false)
   })
