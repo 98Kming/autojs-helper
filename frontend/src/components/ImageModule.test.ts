@@ -494,6 +494,91 @@ describe('ImageModule - 按住看原图', () => {
   })
 })
 
+describe('ImageModule - 按住看原图 - 空格快捷键', () => {
+  let wrapper: ReturnType<typeof mount>
+  const createdInputs: HTMLInputElement[] = []
+
+  afterEach(() => {
+    wrapper.unmount()
+    createdInputs.forEach(i => i.remove())
+    createdInputs.length = 0
+  })
+
+  const enterFn = async (label: string) => {
+    await wrapper.findAll('.fn-btn').find(b => b.text().includes(label))!.trigger('click')
+    await nextTick()
+    await nextTick() // watch(activeFn) → nextTick(applyBinaryPreview)
+  }
+
+  it.each(['二值化', '色差二值化'])('%s 下空格按住显示原图，松开恢复', async (fnLabel) => {
+    wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await enterFn(fnLabel)
+
+    const overlay = wrapper.find('.binary-preview')
+    expect(overlay.isVisible()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    await nextTick()
+    expect(overlay.isVisible()).toBe(false)
+
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }))
+    await nextTick()
+    expect(overlay.isVisible()).toBe(true)
+  })
+
+  it('输入框聚焦时按空格不触发', async () => {
+    wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await enterFn('二值化')
+
+    // 真实场景模拟：keydown 派发到聚焦的 input 上，冒泡到 window 监听
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    createdInputs.push(input)
+    input.focus()
+    input.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
+    await nextTick()
+
+    expect(wrapper.find('.binary-preview').isVisible()).toBe(true)
+  })
+
+  it('空格按住时窗口失焦恢复原图', async () => {
+    wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await enterFn('二值化')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    await nextTick()
+    expect(wrapper.find('.binary-preview').isVisible()).toBe(false)
+
+    window.dispatchEvent(new Event('blur'))
+    await nextTick()
+    expect(wrapper.find('.binary-preview').isVisible()).toBe(true)
+  })
+
+  it('空格触发时阻止默认行为（防页面滚动/误触按钮）', async () => {
+    wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+
+    await enterFn('二值化')
+
+    // cancelable: true 才能让 preventDefault 生效并被观察到
+    const evt = new KeyboardEvent('keydown', { code: 'Space', cancelable: true })
+    window.dispatchEvent(evt)
+    expect(evt.defaultPrevented).toBe(true)
+    await nextTick()
+    expect(wrapper.find('.binary-preview').isVisible()).toBe(false)
+  })
+})
+
 describe('ImageModule - 发送到设备', () => {
   afterEach(() => {
     // 还原 ElMessageBox.prompt 的 spy，避免影响其他用例

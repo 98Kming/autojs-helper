@@ -1696,6 +1696,27 @@ function onShowOriginalDown() {
   window.addEventListener('mouseup', release)
 }
 
+function onKeyDown(e: KeyboardEvent) {
+  if (e.code !== 'Space') return
+  if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
+  const t = e.target as HTMLElement | null
+  if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement
+    || t instanceof HTMLSelectElement || t.isContentEditable)) return
+  // 阻止默认行为：防页面滚动 / 防焦点在按钮上触发 click
+  e.preventDefault()
+  showOriginal.value = true
+}
+
+function onKeyUp(e: KeyboardEvent) {
+  if (e.code !== 'Space') return
+  showOriginal.value = false
+}
+
+function onBlurReset() {
+  // 窗口失焦时 keyup 可能丢失，兜底重置避免状态卡住
+  showOriginal.value = false
+}
+
 // ---- 二值化/色差二值化实时预览 ----
 function applyBinaryPreview() {
   if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
@@ -1910,12 +1931,18 @@ onMounted(async () => {
   }
   // 注册粘贴监听
   document.addEventListener('paste', onPaste)
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onBlurReset)
 })
 
 onBeforeUnmount(() => {
   resizeObs?.disconnect()
   resizeObs = null
   document.removeEventListener('paste', onPaste)
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onBlurReset)
 })
 
 // ---- 右键菜单 ----
