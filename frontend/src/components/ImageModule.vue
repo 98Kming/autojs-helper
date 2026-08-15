@@ -47,6 +47,7 @@
             <div class="batch-label">已选 {{ selectedIds.size }} 张</div>
             <div class="batch-buttons">
               <el-button size="small" @click="batchDownload">下载</el-button>
+              <el-button size="small" @click="batchSendToDevice">发送到设备</el-button>
               <el-button size="small" type="danger" @click="batchDelete">删除</el-button>
             </div>
           </div>
@@ -69,7 +70,8 @@
           @dblclick="resetView"
           draggable="false"
         />
-        <canvas v-if="(activeFn === 'binary' || activeFn === 'interval') && selectedImage"
+        <canvas v-if="isPreviewActive && selectedImage"
+          v-show="!showOriginal"
           ref="binaryPreviewCanvasRef"
           class="binary-preview"
           :style="imgStyle" />
@@ -96,6 +98,12 @@
           <label class="magnifier-toggle">
             <el-checkbox v-model="magnifierEnabled" size="small" /> 放大镜
           </label>
+          <button v-if="isPreviewActive"
+            class="zoom-btn original-toggle"
+            title="按住查看原图"
+            @mousedown="onShowOriginalDown"
+            @mouseup="showOriginal = false"
+            @mouseleave="showOriginal = false">原图</button>
           <span class="size-info">
             原图 {{ selectedImage.width }}×{{ selectedImage.height }}
             <span v-if="zoomLevel !== 1" class="scaled-size">
@@ -270,7 +278,7 @@
               <div class="param-row">
                 <div class="param-group half">
                   <label class="param-label">块大小</label>
-                  <el-input-number v-model="params.adaptive.block_size" size="small" :min="3" :step="2" controls-position="right" />
+                  <el-input-number v-model="params.adaptive.block_size" size="small" :min="3" :max="101" :step="2" controls-position="right" />
                 </div>
                 <div class="param-group half">
                   <label class="param-label">C 常数</label>
@@ -455,6 +463,10 @@
           <el-icon><Download /></el-icon>
           <span>下载</span>
         </div>
+        <div class="context-menu-item" @click="ctxSendToDevice">
+          <el-icon><Promotion /></el-icon>
+          <span>发送到设备</span>
+        </div>
         <div class="context-menu-item" @click="ctxRename">
           <el-icon><Edit /></el-icon>
           <span>重命名</span>
@@ -476,8 +488,13 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
-import { Download, Edit, Delete } from '@element-plus/icons-vue'
+import { applyThresholdToPixelData, applyAdaptiveThresholdToPixelData, computeAdaptiveMeans, toGray,
+  type ThresholdType, type AdaptiveMethod, type AdaptiveThresholdType } from '@/utils/imageThreshold'
+import { Download, Edit, Delete, Promotion } from '@element-plus/icons-vue'
 const { selectedIds: deviceSelectedIds } = useDevices()
+
+// 实时预览类功能（画布 overlay + 原图切换按钮 + 空格快捷键共用同一判定）
+const isPreviewFn = (fn: string) => fn === 'binary' || fn === 'interval' || fn === 'threshold' || fn === 'adaptive'
 
 interface ImageItem {
   id: string
@@ -513,6 +530,7 @@ const batchVisible = computed(() => selectedIds.size > 0)
 
 const selectedId = ref('1')
 const activeFn = ref('screenshot')
+const isPreviewActive = computed(() => isPreviewFn(activeFn.value))
 
 const images = reactive<ImageItem[]>([
   { id: '1', name: 'screenshot_01.png', time: '今天 14:30', width: 1920, height: 1080, dataUrl: '' },
@@ -537,8 +555,9 @@ const params = reactive({
   crop: { x: 0, y: 0, width: 100, height: 100, filename: '', appendCoords: true },
   ocr: { x: 0, y: 0, width: 100, height: 100, regionEnabled: false },
   grayscale: { filename: '' },
-  threshold: { type: 'binary', threshold_value: 128, max_value: 255, filename: '' },
-  adaptive: { adaptive_method: 'mean_c', threshold_type: 'binary', max_value: 255, block_size: 11, c_constant: 2, filename: '' },
+  threshold: { type: 'binary' as ThresholdType, threshold_value: 128, max_value: 255, filename: '' },
+  adaptive: { adaptive_method: 'mean_c' as AdaptiveMethod, threshold_type: 'binary' as AdaptiveThresholdType,
+    max_value: 255, block_size: 11, c_constant: 2, filename: '' },
   binary: { lower: '#000000', upper: '#ffffff', pickTarget: null as 'lower' | 'upper' | null, filename: '' },
   interval: { color: '#888888', interval_value: 16, pickTarget: null as 'color' | null, filename: '' },
   recognize: {
@@ -621,6 +640,7 @@ const zoomLevel = ref(1)
 const centerOffset = ref({ x: 0, y: 0 })
 const panOffset = ref({ x: 0, y: 0 })
 const magnifierEnabled = ref(true)
+const showOriginal = ref(false)
 const mouseOnImage = ref(false)
 const cursorPixel = ref({ x: 0, y: 0 })
 const cursorColor = ref('#000000')
@@ -816,8 +836,9 @@ function buildSourceCanvas(img: ImageItem) {
     sourceCanvas.height = image.height
     const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
     ctx.drawImage(image, 0, 0)
-    if (activeFn.value === 'binary' || activeFn.value === 'interval') {
-      applyBinaryPreview()
+    if (isPreviewFn(activeFn.value)) {
+      adaptiveStatsCache = null  // 源图变化，统计缓存失效
+      applyPreview()
     }
   }
   image.src = img.dataUrl
@@ -1080,6 +1101,7 @@ watch(activeFn, (fn) => {
   // 离开二值化/色差二值化 → 退出吸取模式
   params.binary.pickTarget = null
   params.interval.pickTarget = null
+  showOriginal.value = false
   filenameCustomized.value = false
   updateSuggestedFilename()
   // 离开识图 → 清空结果
@@ -1098,18 +1120,22 @@ watch(activeFn, (fn) => {
   } else if (fn === 'color-picker') {
     // 取色不需要执行操作
   }
-  if (fn === 'binary' || fn === 'interval') {
-    nextTick(() => applyBinaryPreview())
+  if (isPreviewFn(fn)) {
+    nextTick(() => applyPreview())
   } else {
     clearBinaryPreview()
+    adaptiveStatsCache = null
   }
 })
 
-// 二值化/色差二值化参数变更 → 重算实时预览
+// 预览功能参数变更 → 重算实时预览
 watch(() => [params.binary.lower, params.binary.upper,
-             params.interval.color, params.interval.interval_value], () => {
-  if (activeFn.value === 'binary' || activeFn.value === 'interval') {
-    applyBinaryPreview()
+             params.interval.color, params.interval.interval_value,
+             params.threshold.type, params.threshold.threshold_value, params.threshold.max_value,
+             params.adaptive.adaptive_method, params.adaptive.threshold_type,
+             params.adaptive.max_value, params.adaptive.block_size, params.adaptive.c_constant], () => {
+  if (isPreviewFn(activeFn.value)) {
+    applyPreview()
   }
 })
 
@@ -1199,6 +1225,72 @@ async function batchDownload() {
   } else {
     ElMessage.info('下载功能需要 pywebview 环境')
   }
+}
+
+// ---- 发送到设备 ----
+async function sendImagesToDevices(ids: string[]) {
+  if (ids.length === 0) return
+  const deviceIds = [...deviceSelectedIds.value]
+  if (deviceIds.length === 0) {
+    ElMessage.warning('请先在设备面板中勾选设备')
+    return
+  }
+  const api = window.pywebview?.api
+  if (!api) { ElMessage.info('发送功能需要 pywebview 环境'); return }
+
+  let targetDir = '/sdcard/AutoJS6/images'
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '输入设备端目标目录（绝对路径）：',
+      '发送到设备',
+      {
+        inputValue: targetDir,
+        confirmButtonText: '发送',
+        cancelButtonText: '取消',
+      }
+    )
+    targetDir = value
+  } catch {
+    return // 用户取消
+  }
+  if (!targetDir.startsWith('/')) {
+    ElMessage.warning('目录必须是绝对路径（以 / 开头）')
+    return
+  }
+
+  const total = ids.length * deviceIds.length
+  let successCount = 0
+  try {
+    for (const imgId of ids) {
+      const results = await Promise.all(deviceIds.map(device_id =>
+        api.send_image_to_device(device_id, imgId, targetDir)
+      ))
+      for (const r of results) {
+        if (r.success) {
+          successCount++
+        } else {
+          ElMessage.error(`设备 ${r.device_id.slice(0, 8)} 发送 ${imgId} 失败: ${r.error || '未知错误'}`)
+        }
+      }
+    }
+  } catch (e) {
+    ElMessage.error('发送失败: ' + String(e))
+    return
+  }
+  if (successCount > 0) {
+    ElMessage.success(`已发送 ${successCount}/${total} 份到设备`)
+  }
+}
+
+async function batchSendToDevice() {
+  await sendImagesToDevices([...selectedIds])
+}
+
+async function ctxSendToDevice() {
+  const row = contextMenu.row
+  if (!row) return
+  closeContextMenu()
+  await sendImagesToDevices([row.id])
 }
 
 // ---- 上传功能 ----
@@ -1605,37 +1697,102 @@ function onCropMouseLeave() {
   mouseOnImage.value = false
 }
 
-// ---- 二值化/色差二值化实时预览 ----
-function applyBinaryPreview() {
-  if (activeFn.value !== 'binary' && activeFn.value !== 'interval') return
+// ---- 按住看原图 ----
+function onShowOriginalDown() {
+  showOriginal.value = true
+  // 按住后拖出按钮再松手时 mouseup 不会落在按钮上：挂 window 一次性监听兜底
+  const release = () => {
+    showOriginal.value = false
+    window.removeEventListener('mouseup', release)
+  }
+  window.addEventListener('mouseup', release)
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (e.code !== 'Space') return
+  if (!isPreviewFn(activeFn.value)) return
+  const t = e.target as HTMLElement | null
+  if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement
+    || t instanceof HTMLSelectElement || t.isContentEditable)) return
+  // 阻止默认行为：防页面滚动 / 防焦点在按钮上触发 click
+  e.preventDefault()
+  showOriginal.value = true
+}
+
+function onKeyUp(e: KeyboardEvent) {
+  if (e.code !== 'Space') return
+  showOriginal.value = false
+}
+
+function onBlurReset() {
+  // 窗口失焦时 keyup 可能丢失，兜底重置避免状态卡住
+  showOriginal.value = false
+}
+
+// ---- 二值化/色差二值化/阈值化/自适应阈值化实时预览 ----
+
+// 自适应邻域统计缓存：只依赖 method+block，C/type/maxval 变化时复用
+let adaptiveStatsCache: { method: AdaptiveMethod; block: number; means: Float32Array } | null = null
+
+function applyPreview() {
+  if (!isPreviewFn(activeFn.value)) return
   if (!sourceCanvas) return
   const canvas = binaryPreviewCanvasRef.value
   if (!canvas) return
-  let lower: RGB | null = null
-  let upper: RGB | null = null
-  if (activeFn.value === 'binary') {
-    lower = parseHex(params.binary.lower)
-    upper = parseHex(params.binary.upper)
+  const imgData = (() => {
+    try {
+      const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
+      return srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+    } catch (e) {
+      // jsdom 测试环境不支持 getImageData，捕获并告警；生产环境正常
+      console.warn('预览失败', e)
+      return null
+    }
+  })()
+  if (!imgData) return
+  if (activeFn.value === 'binary' || activeFn.value === 'interval') {
+    let lower: RGB | null = null
+    let upper: RGB | null = null
+    if (activeFn.value === 'binary') {
+      lower = parseHex(params.binary.lower)
+      upper = parseHex(params.binary.upper)
+    } else {
+      const c = parseHex(params.interval.color)
+      if (c) {
+        const range = intervalToRange(c, params.interval.interval_value)
+        lower = range.lower
+        upper = range.upper
+      }
+    }
+    if (!lower || !upper) return
+    applyInRangeToPixelData(imgData.data, lower, upper)
+  } else if (activeFn.value === 'threshold') {
+    const p = params.threshold
+    applyThresholdToPixelData(imgData.data, p.type, p.threshold_value, p.max_value)
   } else {
-    const c = parseHex(params.interval.color)
-    if (c) {
-      const range = intervalToRange(c, params.interval.interval_value)
-      lower = range.lower
-      upper = range.upper
+    const p = params.adaptive
+    const w = sourceCanvas.width
+    const h = sourceCanvas.height
+    try {
+      if (!adaptiveStatsCache || adaptiveStatsCache.method !== p.adaptive_method
+        || adaptiveStatsCache.block !== p.block_size) {
+        // 重建邻域统计：灰度转换与比较循环分开，统计图只依赖 method+block
+        const gray = toGray(imgData.data)
+        const means = computeAdaptiveMeans(gray, w, h, p.adaptive_method, p.block_size)
+        adaptiveStatsCache = { method: p.adaptive_method, block: p.block_size, means }
+      }
+      applyAdaptiveThresholdToPixelData(imgData.data, p.adaptive_method,
+        p.threshold_type, p.max_value, p.block_size, p.c_constant, w, h,
+        adaptiveStatsCache.means)
+    } catch (e) {
+      // block_size 偶数等非法参数会抛错：不画 canvas，保持上次内容
+      console.warn('自适应阈值化预览失败', e)
+      return
     }
   }
-  if (!lower || !upper) return
-  try {
-    const srcCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!
-    const imgData = srcCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
-    applyInRangeToPixelData(imgData.data, lower, upper)
-    canvas.width = sourceCanvas.width
-    canvas.height = sourceCanvas.height
-    canvas.getContext('2d')!.putImageData(imgData, 0, 0)
-  } catch (e) {
-    // jsdom 测试环境不支持 getImageData，捕获并告警；生产环境正常
-    console.warn('二值化预览失败', e)
-  }
+  canvas.width = sourceCanvas.width
+  canvas.height = sourceCanvas.height
+  canvas.getContext('2d')!.putImageData(imgData, 0, 0)
 }
 
 function clearBinaryPreview() {
@@ -1819,12 +1976,18 @@ onMounted(async () => {
   }
   // 注册粘贴监听
   document.addEventListener('paste', onPaste)
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onBlurReset)
 })
 
 onBeforeUnmount(() => {
   resizeObs?.disconnect()
   resizeObs = null
   document.removeEventListener('paste', onPaste)
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onBlurReset)
 })
 
 // ---- 右键菜单 ----

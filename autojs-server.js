@@ -6,7 +6,7 @@
  *
  * 用法：在 AutoJS App 中加载并运行此脚本即可。
  * 端口：9319
- * 端点：GET /ping | GET /info | POST /exec
+ * 端点：GET /ping | GET /info | POST /exec | GET /screenshot | POST /find-image | POST /ocr | POST /upload
  *
  * /exec 根据 eval 返回值类型自动选择响应格式：
  *   - byte[] → 直接返回二进制（Content-Type: application/octet-stream）
@@ -16,10 +16,9 @@
 importClass(java.net.ServerSocket);
 importClass(java.net.Socket);
 importClass(java.net.InetSocketAddress);
+importClass(java.net.InetAddress);
 importClass(java.io.InputStream);
 importClass(java.io.OutputStream);
-importClass(java.io.BufferedReader);
-importClass(java.io.InputStreamReader);
 importClass(java.lang.System);
 importClass(java.util.concurrent.Executors);
 importClass(java.lang.Runnable);
@@ -31,31 +30,38 @@ var threadPool = Executors.newCachedThreadPool();
 
 // ---- HTTP 工具 -----------------------------------------------------------
 
-/** 读取请求头（Rhino 中 Java String.length 是属性，不是方法） */
-function readHeaders(reader) {
-    var headers = {};
-    var line;
-    while ((line = reader.readLine()) !== null && line.length > 0) {
-        var colon = line.indexOf(":");
-        if (colon > 0) {
-            headers[line.substring(0, colon).trim().toLowerCase()] =
-                line.substring(colon + 1).trim();
-        }
+/** 从 InputStream 逐行读（\r\n 结尾），EOF 时返回 null */
+function readLine(inputStream) {
+    var buf = [];
+    var b;
+    while ((b = inputStream.read()) !== -1) {
+        if (b === 10) break;
+        if (b !== 13) buf.push(b);
     }
-    return headers;
+    if (b === -1 && buf.length === 0) return null;
+    var arr = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, buf.length);
+    for (var i = 0; i < buf.length; i++) arr[i] = buf[i];
+    // "" + 强制转 JS 字符串：Java String 的 .length 在 Rhino 中是函数而非数字，
+    // 直接返回 Java String 会导致调用方 line.length > 0 判断恒为 false
+    return "" + new java.lang.String(arr, "UTF-8");
 }
 
-/** 读取请求体（循环读取直至填满 contentLength，防止部分读取） */
-function readBody(reader, contentLength) {
-    if (!contentLength || contentLength <= 0) return "";
-    var chars = java.lang.reflect.Array.newInstance(java.lang.Character.TYPE, contentLength);
+/** 从 InputStream 读满 contentLength 字节，返回 byte[]（提前 EOF 时截断） */
+function readBodyBytes(inputStream, contentLength) {
+    if (!contentLength || contentLength <= 0) return null;
+    var bytes = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, contentLength);
     var total = 0;
     while (total < contentLength) {
-        var n = reader.read(chars, total, contentLength - total);
+        var n = inputStream.read(bytes, total, contentLength - total);
         if (n < 0) break; // EOF 提前到达
         total += n;
     }
-    return new java.lang.String(chars);
+    if (total < contentLength) {
+        var truncated = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, total);
+        for (var i = 0; i < total; i++) truncated[i] = bytes[i];
+        return truncated;
+    }
+    return bytes;
 }
 
 /** 发送文本响应 */
@@ -411,6 +417,90 @@ function handleOcr(outputStream, body) {
     }
 }
 
+function handleUpload(outputStream, query, inputStream, contentLength) {
+    try {
+        if (!contentLength || contentLength <= 0) {
+            sendJson(outputStream, 400, { success: false, error: "内容为空" });
+            return;
+        }
+        var params = {};
+        if (query) {
+            var pairs = query.split("&");
+            for (var i = 0; i < pairs.length; i++) {
+                var kv = pairs[i].split("=", 2);
+                if (kv.length === 2) {
+                    try {
+                        params[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1]);
+                    } catch (e) {
+                        sendJson(outputStream, 400, { success: false, error: "非法 URL 编码" });
+                        return;
+                    }
+                }
+            }
+        }
+        var dir = params.dir || "";
+        var name = params.name || "";
+        log(TAG + " upload " + name + " -> " + dir + " size=" + contentLength);
+        if (!dir || dir.charAt(0) !== "/") {
+            sendJson(outputStream, 400, { success: false, error: "dir 必须为绝对路径" });
+            return;
+        }
+        if (!name || name.indexOf("/") >= 0 || name.indexOf("..") >= 0) {
+            sendJson(outputStream, 400, { success: false, error: "非法文件名" });
+            return;
+        }
+        dir = dir.replace(/\/+$/, "");
+
+        var dirFile = new java.io.File(dir);
+        if (!dirFile.exists() && !dirFile.mkdirs()) {
+            sendJson(outputStream, 500, { success: false, error: "创建目录失败: " + dir });
+            return;
+        }
+
+        // 同名自动重名：test.png -> test_1.png -> test_2.png
+        var base = name;
+        var ext = "";
+        var dot = name.lastIndexOf(".");
+        if (dot > 0) {
+            base = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        var idx = 1;
+        var finalName = name;
+        var target = new java.io.File(dirFile, finalName);
+        while (target.exists()) {
+            finalName = base + "_" + idx + ext;
+            target = new java.io.File(dirFile, finalName);
+            idx++;
+        }
+
+        var fos = new java.io.FileOutputStream(target);
+        var written = 0;
+        var buffer = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, 65536);
+        try {
+            while (written < contentLength) {
+                var n = inputStream.read(buffer, 0, 65536);
+                if (n < 0) break;
+                fos.write(buffer, 0, n);
+                written += n;
+            }
+        } finally {
+            fos.close();
+        }
+
+        if (written !== contentLength) {
+            target.delete();
+            sendJson(outputStream, 500, { success: false, error: "上传不完整: " + written + "/" + contentLength });
+            return;
+        }
+        sendJson(outputStream, 200, { success: true, path: dir + "/" + finalName });
+    } catch (e) {
+        // 上传中途异常（如 socket 超时）时清理已创建的目标文件，避免残留空文件
+        try { if (target) target.delete(); } catch (e2) {}
+        sendJson(outputStream, 500, { success: false, error: e.message || String(e) });
+    }
+}
+
 function handle404(outputStream, path) {
     sendJson(outputStream, 404, { status: "error", message: "端点不存在: " + path });
 }
@@ -450,25 +540,49 @@ function handleConnection(socket) {
         inputStream = socket.getInputStream();
         outputStream = socket.getOutputStream();
 
-        var reader = new BufferedReader(new InputStreamReader(inputStream, "UTF-8"));
-        var requestLine = reader.readLine();
+        var requestLine = readLine(inputStream);
         if (!requestLine) { socket.close(); return; }
 
         var parts = requestLine.split(" ");
         if (parts.length < 2) { socket.close(); return; }
 
         var method = parts[0].toUpperCase();
-        var path = parts[1];
-        var headers = readHeaders(reader);
+        var fullPath = parts[1];
+
+        // 分离路由路径与 query（/upload 的 dir/name 参数在 query 中）
+        var routePath = fullPath;
+        var query = null;
+        var qIdx = fullPath.indexOf("?");
+        if (qIdx >= 0) {
+            routePath = fullPath.substring(0, qIdx);
+            query = fullPath.substring(qIdx + 1);
+        }
+
+        var headers = {};
+        var line;
+        while ((line = readLine(inputStream)) !== null && line.length > 0) {
+            var colon = line.indexOf(":");
+            if (colon > 0) {
+                headers[line.substring(0, colon).trim().toLowerCase()] =
+                    line.substring(colon + 1).trim();
+            }
+        }
+
         var cl = parseInt(headers["content-length"] || "0");
         if (isNaN(cl) || cl < 0) {
             sendTextResponse(outputStream, 400, "Bad Request", "text/plain", "Invalid Content-Length");
             socket.close();
             return;
         }
-        var body = readBody(reader, cl);
 
-        route(method, path, outputStream, body, headers);
+        if (routePath === "/upload" && method === "POST") {
+            // 二进制直传：不经字符串转换
+            handleUpload(outputStream, query, inputStream, cl);
+        } else {
+            var bodyBytes = readBodyBytes(inputStream, cl);
+            var body = bodyBytes ? "" + new java.lang.String(bodyBytes, "UTF-8") : "";
+            route(method, routePath, outputStream, body, headers);
+        }
     } catch (e) {
         log(TAG + " 请求处理异常: " + e);
     } finally {
@@ -499,9 +613,18 @@ try {
     var bindOk = false;
     for (var i = 0; i < 10 && !bindOk; i++) {
         try {
+            // 优先绑定 IPv6 通配地址（Android 默认 v6only=0，双栈同时接受 IPv4/IPv6 连接）。
+            // 移动网络设备常只有公网 IPv6，IPv4-only 绑定时 IPv6 SYN 会被内核 RST（WinError 10054）。
+            // 少数系统 bindv6only=1 或禁 IPv6 时回退 IPv4 绑定。
             server = new ServerSocket();
             server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(PORT));
+            try {
+                server.bind(new InetSocketAddress(InetAddress.getByName("::"), PORT));
+            } catch (e) {
+                server = new ServerSocket();
+                server.setReuseAddress(true);
+                server.bind(new InetSocketAddress(PORT));
+            }
             bindOk = true;
         } catch (e) {
             if (i < 9) { java.lang.Thread.sleep(2000); }

@@ -43,6 +43,8 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
     ocr_status: int = 200
     ocr_log: list = []  # 记录收到的请求体
     find_log: list = []  # 记录收到的 /find-image 请求体
+    upload_status: int = 200
+    upload_log: list = []  # 记录收到的 (path, body_bytes)
 
     def do_GET(self):
         if self.path == "/ping":
@@ -111,6 +113,14 @@ class MockAutoJSHandler(BaseHTTPRequestHandler):
                     "error": "识别失败：模型未加载",
                 }).encode("utf-8")
             self._send_json(self.ocr_status, data)
+        elif self.path.startswith("/upload?"):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            type(self).upload_log.append((self.path, body))
+            if self.upload_status == 200:
+                data = json.dumps({"success": True, "path": "/sdcard/AutoJS6/images/test.png"}).encode("utf-8")
+            else:
+                data = json.dumps({"success": False, "error": "端点不存在"}).encode("utf-8")
+            self._send_json(self.upload_status, data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -151,6 +161,8 @@ def mock_server():
     MockAutoJSHandler.ocr_status = 200
     MockAutoJSHandler.ocr_log.clear()
     MockAutoJSHandler.find_log.clear()
+    MockAutoJSHandler.upload_status = 200
+    MockAutoJSHandler.upload_log.clear()
 
     server = HTTPServer(("127.0.0.1", 0), MockAutoJSHandler)
     t = threading.Thread(target=server.serve_forever, daemon=True)
@@ -737,3 +749,45 @@ class TestFindImageScale:
         req = MockAutoJSHandler.find_log[-1]
         assert req["scale"] == 1.0
         assert req["scaleTarget"] == "template"
+
+
+# ===== upload_file 上传测试 =====
+
+class TestUploadFile:
+    """upload_file 上传图片到设备"""
+
+    def test_upload_file_success(self, mock_server):
+        """成功上传：query 含编码后的 dir/name，body 为原始字节"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        raw = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+        result = conn.upload_file("/sdcard/AutoJS6/images", "test.png", raw)
+        assert result["success"] is True
+        assert result["path"] == "/sdcard/AutoJS6/images/test.png"
+        path, body = MockAutoJSHandler.upload_log[-1]
+        assert "/upload?" in path
+        assert "dir=%2Fsdcard%2FAutoJS6%2Fimages" in path  # / 被编码
+        assert "name=test.png" in path
+        assert body == raw  # 原始字节，无 base64 膨胀
+
+    def test_upload_file_encodes_chinese_dir(self, mock_server):
+        """中文目录名应被 URL 编码后放入 query"""
+        host, port, _ = mock_server
+        conn = DeviceConnection(host, port, timeout=2.0)
+        conn.upload_file("/sdcard/图片库", "a.png", b"\x00\x01")
+        path, _ = MockAutoJSHandler.upload_log[-1]
+        assert "%E5%9B%BE%E7%89%87%E5%BA%93" in path  # quote("图片库", safe='')
+
+    def test_upload_file_http_error(self, mock_server):
+        """设备端返回错误时抛 ConnectionError 并携带错误信息"""
+        host, port, _ = mock_server
+        MockAutoJSHandler.upload_status = 404
+        conn = DeviceConnection(host, port, timeout=2.0)
+        with pytest.raises(ConnectionError, match="端点不存在"):
+            conn.upload_file("/sdcard/AutoJS6/images", "test.png", b"data")
+
+    def test_upload_file_connection_error(self):
+        """连接失败抛 ConnectionError"""
+        conn = DeviceConnection("127.0.0.1", 20000, timeout=0.5)
+        with pytest.raises(ConnectionError):
+            conn.upload_file("/sdcard/AutoJS6/images", "test.png", b"data")

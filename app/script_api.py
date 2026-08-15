@@ -1,5 +1,6 @@
 """暴露给前端 JS 的脚本管理 API"""
 
+import base64
 import os
 import time
 from pathlib import Path
@@ -287,6 +288,62 @@ class ScriptAPI:
                 "matches": [],
                 "matchCount": 0,
                 "error": str(e),
+            }
+
+    def send_image_to_device(self, device_id: str, img_id: str, target_dir: str,
+                             image_api: ImageAPI | None = None,
+                             timeout: float = 60.0) -> dict:
+        """将图片库中的图片上传到设备存储
+
+        Args:
+            device_id: 设备 ID
+            img_id: 图片 ID（即图片库文件名）
+            target_dir: 设备端目标目录（绝对路径）
+            image_api: ImageAPI 实例（用于读取图片数据）
+            timeout: 超时秒数（大图传输预留）
+
+        Returns:
+            dict: {"device_id", "success", "path", "error"}
+        """
+        conn = self._connections.get(device_id)
+        if not conn:
+            raise ValueError(f"设备不在线或不存在: {device_id}")
+
+        if not image_api:
+            return {
+                "device_id": device_id, "success": False,
+                "path": None, "error": "缺少 image_api",
+            }
+
+        img_result = image_api.get_image_data(img_id)
+        if not img_result["success"]:
+            return {
+                "device_id": device_id, "success": False,
+                "path": None, "error": img_result.get("reason", "图片读取失败"),
+            }
+
+        data_url = img_result["dataUrl"]
+        b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
+        try:
+            raw = base64.b64decode(b64)
+        except ValueError:
+            return {
+                "device_id": device_id, "success": False,
+                "path": None, "error": "图片数据解码失败",
+            }
+
+        try:
+            resp = conn.upload_file(target_dir, img_id, raw, timeout=timeout)
+            return {
+                "device_id": device_id,
+                "success": resp.get("success", False),
+                "path": resp.get("path"),
+                "error": None if resp.get("success", False) else resp.get("error"),
+            }
+        except ConnectionError as e:
+            return {
+                "device_id": device_id, "success": False,
+                "path": None, "error": str(e),
             }
 
     def ocr_on_device(self, device_id: str, region: dict | None = None,
