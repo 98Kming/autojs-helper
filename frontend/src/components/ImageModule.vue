@@ -1238,7 +1238,7 @@ async function sendImagesToDevices(ids: string[]) {
   const api = window.pywebview?.api
   if (!api) { ElMessage.info('发送功能需要 pywebview 环境'); return }
 
-  let targetDir = '/sdcard/AutoJS6/images'
+  let targetDir = localStorage.getItem('autojs-helper:send-image-target-dir') || '/sdcard/AutoJS6/images'
   try {
     const { value } = await ElMessageBox.prompt(
       '输入设备端目标目录（绝对路径）：',
@@ -1257,6 +1257,8 @@ async function sendImagesToDevices(ids: string[]) {
     ElMessage.warning('目录必须是绝对路径（以 / 开头）')
     return
   }
+  // 记住本次目录，下次发送时作为 prompt 默认值
+  localStorage.setItem('autojs-helper:send-image-target-dir', targetDir)
 
   const total = ids.length * deviceIds.length
   let successCount = 0

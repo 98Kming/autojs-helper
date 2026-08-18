@@ -683,6 +683,83 @@ describe('ImageModule - 发送到设备', () => {
     // 汇总提示按传输份数计数（1 张 × 1 台 = 1 份）
     expect(document.body.textContent).toContain('已发送 1/1 份到设备')
   })
+
+  it('prompt 默认值使用 localStorage 中上次的目录', async () => {
+    localStorage.setItem('autojs-helper:send-image-target-dir', '/sdcard/mem')
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/mem' } as any)
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/mem' })
+    )
+  })
+
+  it('无 localStorage 值时 prompt 默认 /sdcard/AutoJS6/images', async () => {
+    localStorage.removeItem('autojs-helper:send-image-target-dir')
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/AutoJS6/images' } as any)
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/AutoJS6/images' })
+    )
+  })
+
+  it('确认目录后写回 localStorage', async () => {
+    localStorage.removeItem('autojs-helper:send-image-target-dir')
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(localStorage.getItem('autojs-helper:send-image-target-dir')).toBe('/sdcard/test')
+  })
 })
 
 describe('ImageModule - 色差二值化', () => {
