@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 import webview
 from app.api import DeviceAPI
+from app.file_api import FileTransferAPI
 from app.image_api import ImageAPI
 from app.image_process import ImageProcessAPI
 from app.script_api import ScriptAPI
@@ -25,6 +26,7 @@ class _RootAPI:
         self._image = ImageAPI(image_dir=image_dir)
         self._script = ScriptAPI(script_dir=script_dir)
         self._image_proc = ImageProcessAPI(self._image)
+        self._file = FileTransferAPI(self._script)
 
         # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
         try:
@@ -148,6 +150,10 @@ class _RootAPI:
         # 只透传 device_id/img_id/target_dir，timeout 用 ScriptAPI 默认值
         return self._script.send_image_to_device(device_id, img_id, target_dir,
                                                  image_api=self._image)
+
+    def upload_files(self, device_id: str, target_dir: str) -> dict:
+        # 只透传 device_id/target_dir，文件选择在 FileTransferAPI 内完成
+        return self._file.upload_files(device_id, target_dir)
 
     # ---- ScriptAPI 转发 ----
 

@@ -371,3 +371,25 @@ class TestRootAPISendImage:
         result = root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
         assert result["success"] is False
         assert "端点不存在" in result["error"]
+
+
+class TestRootAPIUploadFiles:
+    """upload_files 转发层测试"""
+
+    def test_upload_files_forwards(self, root_api):
+        """device_id/target_dir 透传到 FileTransferAPI"""
+        root_api._file.upload_files = mock.Mock(return_value={
+            "success": True, "cancelled": False, "reason": None,
+            "results": [{"name": "a.js", "size": 10, "path": "/sdcard/a.js", "error": None}],
+        })
+        result = root_api.upload_files("dev1", "/sdcard/Download")
+        assert result["success"] is True
+        root_api._file.upload_files.assert_called_once_with("dev1", "/sdcard/Download")
+
+    def test_upload_files_cancelled_forwarded(self, root_api):
+        """取消状态原样透传"""
+        root_api._file.upload_files = mock.Mock(return_value={
+            "success": False, "cancelled": True, "reason": None, "results": [],
+        })
+        result = root_api.upload_files("dev1", "/sdcard/Download")
+        assert result["cancelled"] is True
