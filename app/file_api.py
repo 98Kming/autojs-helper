@@ -1,6 +1,8 @@
 """PC→设备任意文件传输 API"""
 
+import json
 import os
+from pathlib import Path
 
 import webview
 
@@ -10,8 +12,29 @@ from app.script_api import ScriptAPI
 class FileTransferAPI:
     """选择 PC 本地任意文件上传到设备，通过 ScriptAPI 获取设备连接"""
 
-    def __init__(self, script_api: ScriptAPI):
+    def __init__(self, script_api: ScriptAPI, state_path: str | None = None):
         self._script = script_api
+        self._state_path = state_path or str(Path.home() / ".autojs-helper" / "file_transfer.json")
+        self._last_dir = self._load_last_dir()
+
+    def _load_last_dir(self) -> str:
+        """读取上次文件选择目录，目录已不存在则视为空"""
+        try:
+            with open(self._state_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            d = data.get("last_pick_dir", "")
+            return d if d and os.path.isdir(d) else ""
+        except (OSError, ValueError):
+            return ""
+
+    def _save_last_dir(self, d: str) -> None:
+        """持久化上次文件选择目录，失败静默"""
+        try:
+            os.makedirs(os.path.dirname(self._state_path), exist_ok=True)
+            with open(self._state_path, "w", encoding="utf-8") as f:
+                json.dump({"last_pick_dir": d}, f)
+        except OSError:
+            pass
 
     def _pick_files(self):
         """弹出系统文件对话框多选文件，取消返回 None"""
@@ -19,6 +42,7 @@ class FileTransferAPI:
             return webview.windows[0].create_file_dialog(
                 webview.FileDialog.OPEN,
                 allow_multiple=True,
+                initial_directory=self._last_dir or None,
             )
         except Exception:
             # fallback: tkinter
@@ -52,6 +76,10 @@ class FileTransferAPI:
         file_paths = self._pick_files()
         if not file_paths:
             return {"success": False, "cancelled": True, "reason": None, "results": []}
+
+        if file_paths:
+            self._last_dir = os.path.dirname(str(file_paths[0]))
+            self._save_last_dir(self._last_dir)
 
         results = []
         for fpath in file_paths:
