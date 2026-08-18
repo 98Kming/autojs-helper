@@ -60,8 +60,8 @@ class FileTransferAPI:
                 entry["error"] = "文件不存在"
                 results.append(entry)
                 continue
-            entry["size"] = os.path.getsize(fpath)
             try:
+                entry["size"] = os.path.getsize(fpath)
                 with open(fpath, "rb") as f:
                     data = f.read()
                 resp = conn.upload_file(target_dir, entry["name"], data)

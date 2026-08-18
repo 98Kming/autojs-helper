@@ -3,6 +3,7 @@
 mock 文件对话框与 DeviceConnection.upload_file，不依赖真实设备。
 """
 
+import os
 import tempfile
 from unittest import mock
 
@@ -152,3 +153,32 @@ class TestUploadFiles:
         assert result["success"] is False
         assert result["results"][0]["error"] == "文件不存在"
         conn.upload_file.assert_not_called()
+
+    def test_file_unreadable_records_error(self, api_pair, tmp_path):
+        """文件存在但不可读（getsize 抛 OSError）→ 记录 error 不中断后续文件"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api, upload_result={"success": True, "path": "/x/ok.txt"})
+        f1 = tmp_path / "locked.bin"
+        f1.write_bytes(b"secret")
+        f2 = tmp_path / "ok.txt"
+        f2.write_bytes(b"y")
+        real_getsize = os.path.getsize
+
+        def fake_getsize(path):
+            if path == str(f1):
+                raise OSError("权限不足")
+            return real_getsize(path)
+
+        with mock.patch("app.file_api.webview") as mock_webview, \
+                mock.patch("app.file_api.os.path.getsize", side_effect=fake_getsize):
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f1), str(f2))
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert result["results"][0] == {
+            "name": "locked.bin", "size": 0, "path": None, "error": "权限不足",
+        }
+        assert result["results"][1]["error"] is None
+        assert result["results"][1]["path"] == "/x/ok.txt"
+        assert conn.upload_file.call_count == 1
