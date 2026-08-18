@@ -1,0 +1,137 @@
+"""FileTransferAPI 测试
+
+mock 文件对话框与 DeviceConnection.upload_file，不依赖真实设备。
+"""
+
+import tempfile
+from unittest import mock
+
+import pytest
+
+from app.file_api import FileTransferAPI
+from app.script_api import ScriptAPI
+
+
+@pytest.fixture
+def api_pair():
+    """返回 (file_api, script_api)，script_api 持有 mock 连接"""
+    with tempfile.TemporaryDirectory() as d:
+        script_api = ScriptAPI(script_dir=d)
+        file_api = FileTransferAPI(script_api)
+        yield file_api, script_api
+
+
+def _register_conn(script_api, device_id="dev1", upload_result=None):
+    conn = mock.Mock()
+    if upload_result is not None:
+        conn.upload_file.return_value = upload_result
+    script_api._connections[device_id] = conn
+    return conn
+
+
+class TestUploadFiles:
+    def test_upload_success_multiple(self, api_pair, tmp_path):
+        """多文件全部上传成功，results 含 name/size/path"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api, upload_result={"success": True, "path": "/sdcard/Download/a.js"})
+        f1 = tmp_path / "a.js"
+        f1.write_bytes(b"hello" * 10)
+        f2 = tmp_path / "b.txt"
+        f2.write_bytes(b"world")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f1), str(f2))
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is True
+        assert result["cancelled"] is False
+        assert result["reason"] is None
+        assert len(result["results"]) == 2
+        assert result["results"][0] == {
+            "name": "a.js", "size": 50, "path": "/sdcard/Download/a.js", "error": None,
+        }
+        assert result["results"][1]["name"] == "b.txt"
+        assert conn.upload_file.call_count == 2
+        # data 参数是文件原始字节
+        assert conn.upload_file.call_args_list[0][0] == ("/sdcard/Download", "a.js", b"hello" * 10)
+
+    def test_upload_partial_failure(self, api_pair, tmp_path):
+        """单文件失败不中断后续文件，success=false，results 含 error"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api)
+        conn.upload_file.side_effect = [
+            {"success": False, "path": None, "error": "创建目录失败"},
+            {"success": True, "path": "/sdcard/Download/ok.txt"},
+        ]
+        f1 = tmp_path / "fail.txt"
+        f1.write_bytes(b"x")
+        f2 = tmp_path / "ok.txt"
+        f2.write_bytes(b"y")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f1), str(f2))
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert result["results"][0]["error"] == "创建目录失败"
+        assert result["results"][1]["error"] is None
+        assert result["results"][1]["path"] == "/sdcard/Download/ok.txt"
+
+    def test_upload_connection_error(self, api_pair, tmp_path):
+        """ConnectionError 记录到 results 而不中断"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api)
+        conn.upload_file.side_effect = ConnectionError("upload 超时")
+        f1 = tmp_path / "a.js"
+        f1.write_bytes(b"x")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f1),)
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert "超时" in result["results"][0]["error"]
+
+    def test_cancelled_dialog(self, api_pair):
+        """用户取消文件选择 → cancelled=true"""
+        file_api, script_api = api_pair
+        _register_conn(script_api)
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = None
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert result["cancelled"] is True
+        assert result["results"] == []
+
+    def test_empty_target_dir(self, api_pair):
+        """目标目录为空 → 返回 reason 错误，不弹对话框"""
+        file_api, script_api = api_pair
+        _register_conn(script_api)
+        with mock.patch("app.file_api.webview") as mock_webview:
+            result = file_api.upload_files("dev1", "  ")
+
+        assert result["success"] is False
+        assert "目录" in result["reason"]
+        mock_webview.windows[0].create_file_dialog.assert_not_called()
+
+    def test_device_offline_raises(self, api_pair):
+        """设备不在线 → ValueError"""
+        file_api, _ = api_pair
+        with pytest.raises(ValueError, match="不在线或不存在"):
+            file_api.upload_files("nope", "/sdcard/Download")
+
+    def test_file_missing_skips(self, api_pair, tmp_path):
+        """选中的文件不存在 → 记录 error 不中断"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api, upload_result={"success": True, "path": "/x/y.js"})
+        ghost = tmp_path / "ghost.js"
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(ghost),)
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert result["results"][0]["error"] == "文件不存在"
+        conn.upload_file.assert_not_called()
