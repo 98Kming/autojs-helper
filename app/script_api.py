@@ -120,6 +120,10 @@ class ScriptAPI:
         self._connections.pop(device_id, None)
         self._conn_info.pop(device_id, None)
 
+    def get_connection(self, device_id: str) -> Optional[DeviceConnection]:
+        """返回设备连接，不存在时返回 None"""
+        return self._connections.get(device_id)
+
     # ---- 代码执行 ----
 
     def code_exec(self, device_id: str, code: str, timeout: float = 30.0) -> dict:

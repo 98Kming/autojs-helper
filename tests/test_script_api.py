@@ -460,3 +460,33 @@ def mock_server():
     t.start()
     yield "127.0.0.1", server.server_port, server
     server.shutdown()
+
+
+class TestGetConnection:
+    """get_connection 公开方法测试（FileTransferAPI 依赖它拿连接）"""
+
+    @pytest.fixture
+    def script_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            yield d
+
+    @pytest.fixture
+    def api(self, script_dir):
+        return ScriptAPI(script_dir=script_dir)
+
+    def test_get_connection_registered(self, api):
+        """注册连接后返回 DeviceConnection"""
+        api.add_device_connection("dev1", "1.1.1.1", 9319)
+        conn = api.get_connection("dev1")
+        assert conn is not None
+        assert conn.ip == "1.1.1.1"
+
+    def test_get_connection_missing_returns_none(self, api):
+        """未注册连接返回 None 而非抛异常"""
+        assert api.get_connection("nope") is None
+
+    def test_get_connection_after_remove(self, api):
+        """移除连接后返回 None"""
+        api.add_device_connection("dev1", "1.1.1.1", 9319)
+        api.remove_device_connection("dev1")
+        assert api.get_connection("dev1") is None
