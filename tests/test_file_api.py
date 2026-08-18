@@ -235,6 +235,11 @@ class TestUploadFilesPathMemory:
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
             mock_webview.FileDialog.OPEN, allow_multiple=True, directory='')
 
+    def test_state_top_level_not_dict(self, api_pair, tmp_path):
+        """state 顶层非 dict（如 [1,2,3]）→ 不抛异常，视为无历史目录"""
+        file_api, _ = self._make_api_with_state(api_pair, tmp_path, [1, 2, 3])
+        assert file_api._last_dir == ""
+
     def test_selection_persists_last_dir(self, api_pair, tmp_path):
         """选择文件后 state 写入新目录（第一个文件的 dirname）"""
         file_api, state_path = self._make_api_with_state(api_pair, tmp_path)

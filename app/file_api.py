@@ -22,6 +22,8 @@ class FileTransferAPI:
         try:
             with open(self._state_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            if not isinstance(data, dict):
+                return ""
             d = data.get("last_pick_dir", "")
             return d if d and os.path.isdir(d) else ""
         except (OSError, ValueError):

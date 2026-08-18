@@ -6,7 +6,7 @@
 
 **目标：** 文件传输功能记住上次使用的设备端目标目录（前端 localStorage）与 PC 文件对话框起始目录（后端持久化 state 文件）。
 
-**架构：** 后端 `FileTransferAPI` 新增 `state_path` 参数（默认 `~/.autojs-helper/file_transfer.json`），构造时加载上次目录，`_pick_files` 把 `initial_directory` 传给 `create_file_dialog`，选择文件后持久化；前端 DeviceDetail.vue 用 localStorage 存/读目标目录。
+**架构：** 后端 `FileTransferAPI` 新增 `state_path` 参数（默认 `~/.autojs-helper/file_transfer.json`），构造时加载上次目录，`_pick_files` 把 `directory` 传给 `create_file_dialog`，选择文件后持久化；前端 DeviceDetail.vue 用 localStorage 存/读目标目录。
 
 **技术栈：** Python 3 + pywebview（后端）、Vue3 + vitest（前端）、pytest（后端测试）。
 
@@ -16,7 +16,7 @@
 
 | 文件 | 职责 | 操作 |
 |---|---|---|
-| `app/file_api.py` | FileTransferAPI 加 state_path 参数 + 加载/保存上次目录 + initial_directory | 修改 |
+| `app/file_api.py` | FileTransferAPI 加 state_path 参数 + 加载/保存上次目录 + directory | 修改 |
 | `tests/test_file_api.py` | 新增 5 个路径记忆测试；`api_pair` fixture 注入临时 state_path | 修改 |
 | `frontend/src/components/DeviceDetail.vue` | localStorage 读/写目标目录 | 修改 |
 | `frontend/src/components/DeviceDetail.test.ts` | 新增 3 个 localStorage 测试 | 修改 |
@@ -59,7 +59,7 @@ class TestUploadFilesPathMemory:
         return FileTransferAPI(script_api, state_path=str(state_path)), state_path
 
     def test_initial_directory_from_state(self, api_pair, tmp_path):
-        """已有 state 文件 → create_file_dialog 收到 initial_directory"""
+        """已有 state 文件 → create_file_dialog 收到 directory"""
         file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(tmp_path)})
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
@@ -69,10 +69,10 @@ class TestUploadFilesPathMemory:
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
             mock_webview.FileDialog.OPEN, allow_multiple=True,
-            initial_directory=str(tmp_path))
+            directory=str(tmp_path))
 
     def test_no_state_file_no_initial_directory(self, api_pair, tmp_path):
-        """无 state 文件 → initial_directory=None"""
+        """无 state 文件 → directory=None"""
         file_api, _ = self._make_api_with_state(api_pair, tmp_path)
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
@@ -81,10 +81,10 @@ class TestUploadFilesPathMemory:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, initial_directory=None)
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory=None)
 
     def test_state_dir_missing_ignored(self, api_pair, tmp_path):
-        """state 中目录已不存在 → 视为空，initial_directory=None"""
+        """state 中目录已不存在 → 视为空，directory=None"""
         ghost = tmp_path / "gone"
         file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(ghost)})
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
@@ -94,7 +94,7 @@ class TestUploadFilesPathMemory:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, initial_directory=None)
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory=None)
 
     def test_selection_persists_last_dir(self, api_pair, tmp_path):
         """选择文件后 state 写入新目录（第一个文件的 dirname）"""
@@ -167,14 +167,14 @@ from pathlib import Path
             pass
 ```
 
-③ `_pick_files` 的 webview 调用加 `initial_directory`：
+③ `_pick_files` 的 webview 调用加 `directory`：
 
 ```python
         try:
             return webview.windows[0].create_file_dialog(
                 webview.FileDialog.OPEN,
                 allow_multiple=True,
-                initial_directory=self._last_dir or None,
+                directory=self._last_dir or None,
             )
 ```
 
@@ -338,4 +338,4 @@ git commit -m "feat: 传输文件记住上次目标目录（localStorage）"
 
 - **规格覆盖度：** 设计文档节 1（前端 localStorage）→ 任务 2；节 2（后端 state 持久化）→ 任务 1；测试节 → 任务 1 步骤 1（5 个后端测试）+ 任务 2 步骤 1（3 个前端测试）；不做的事 → 未实现 per-device 记忆、未动 import_images。
 - **占位符扫描：** 无 TODO/待定；每步含完整代码。
-- **类型一致性：** `state_path` 参数、`initial_directory`、localStorage key `autojs-helper:upload-target-dir` 在实现与测试间一致；`api_pair` fixture 签名从 `api_pair()` 改为 `api_pair(tmp_path)`（pytest fixture 自动注入，现有测试调用方式 `api_pair` 不变）。
+- **类型一致性：** `state_path` 参数、`directory`、localStorage key `autojs-helper:upload-target-dir` 在实现与测试间一致；`api_pair` fixture 签名从 `api_pair()` 改为 `api_pair(tmp_path)`（pytest fixture 自动注入，现有测试调用方式 `api_pair` 不变）。

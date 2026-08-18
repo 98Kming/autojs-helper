@@ -18,7 +18,7 @@ PC→设备任意文件传输功能（[2026-08-18-file-transfer-design.md](2026-
 
 - `FileTransferAPI.__init__` 新增可选参数 `state_path`（默认 `~/.autojs-helper/file_transfer.json`），测试可注入临时路径
 - 构造时加载 `{"last_pick_dir": "..."}`；目录已不存在（被删/改名）则视为空
-- `_pick_files` 调 `create_file_dialog(..., initial_directory=self._last_dir or None)`（pywebview 原生支持 initial_directory）
+- `_pick_files` 调 `create_file_dialog(..., directory=self._last_dir or None)`（pywebview 原生支持 directory）
 - 用户选择文件后（非取消），取第一个文件的 `os.path.dirname` 更新 `_last_dir` 并写回 state 文件；写失败静默（不影响上传主流程）
 - 跨会话保留，不依赖前端
 
@@ -26,10 +26,10 @@ PC→设备任意文件传输功能（[2026-08-18-file-transfer-design.md](2026-
 
 ### 后端 `tests/test_file_api.py`
 
-- 注入临时 state_path 且已有上次目录 → `create_file_dialog` 收到 `initial_directory=上次目录`
-- 无 state 文件 → `initial_directory=None`
+- 注入临时 state_path 且已有上次目录 → `create_file_dialog` 收到 `directory=上次目录`
+- 无 state 文件 → `directory=None`
 - 选择文件后 → state 文件写入新目录（断言 json 内容）
-- state 中目录已不存在 → 视为空，initial_directory=None
+- state 中目录已不存在 → 视为空，directory=None
 - 取消选择 → state 不变
 
 ### 前端 `DeviceDetail.test.ts`
