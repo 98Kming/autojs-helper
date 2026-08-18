@@ -87,6 +87,12 @@ declare global {
           device_id: string; success: boolean; path?: string | null; error?: string | null
         }>
 
+        // 文件传输（PC→设备）
+        upload_files: (device_id: string, target_dir: string) => Promise<{
+          success: boolean; cancelled: boolean; reason?: string | null;
+          results?: { name: string; size: number; path: string | null; error: string | null }[]
+        }>
+
         // 勾选状态
         set_selected: (device_id: string, selected: boolean) => Promise<Record<string, unknown>>
       }

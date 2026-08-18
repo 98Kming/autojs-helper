@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import DeviceDetail from './DeviceDetail.vue'
+import type { DeviceInfo } from '@/types/device'
+
+// 用 Partial<DeviceInfo> 而非 Record<string, unknown>：
+// 后者会把 status 拓宽成 string，无法赋给 DeviceInfo.status（DeviceStatus）
+function makeDevice(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
+  return {
+    id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+    latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+    reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: false,
+    ...overrides,
+  }
+}
+
+describe('DeviceDetail - 传输文件', () => {
+  beforeEach(() => {
+    ;(window as any).pywebview = {
+      api: {
+        upload_files: vi.fn().mockResolvedValue({
+          success: true, cancelled: false, reason: null,
+          results: [{ name: 'a.js', size: 10, path: '/sdcard/Download/a.js', error: null }],
+        }),
+      },
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function findUploadBtn(wrapper: ReturnType<typeof mount>) {
+    return wrapper.findAll('button').find(b => b.text().includes('传输文件'))
+  }
+
+  it('在线设备显示「传输文件」按钮', () => {
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    expect(findUploadBtn(wrapper)).toBeDefined()
+  })
+
+  it('离线设备不显示「传输文件」按钮', () => {
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice({ status: 'offline' }) } })
+    expect(findUploadBtn(wrapper)).toBeUndefined()
+  })
+
+  it('点击后输入目录并调用 upload_files，参数透传', async () => {
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/Download' } as any)
+    const uploadMock = (window as any).pywebview.api.upload_files
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalled()
+    expect(uploadMock).toHaveBeenCalledWith('dev1', '/sdcard/Download')
+  })
+
+  it('全部成功时 ElMessage.success 提示数量', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/Download' } as any)
+    const successSpy = vi.spyOn(ElMessage, 'success')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(successSpy).toHaveBeenCalledWith(expect.stringContaining('已传输 1 个文件'))
+  })
+
+  it('部分失败时 ElMessage.warning 提示成功/失败数量并逐条报错', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/Download' } as any)
+    ;(window as any).pywebview.api.upload_files = vi.fn().mockResolvedValue({
+      success: false, cancelled: false, reason: null,
+      results: [
+        { name: 'a.js', size: 10, path: '/sdcard/Download/a.js', error: null },
+        { name: 'b.js', size: 20, path: null, error: '创建目录失败' },
+      ],
+    })
+    const warningSpy = vi.spyOn(ElMessage, 'warning')
+    const errorSpy = vi.spyOn(ElMessage, 'error')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(warningSpy).toHaveBeenCalledWith(expect.stringContaining('成功 1 个，失败 1 个'))
+    expect(errorSpy).toHaveBeenCalledWith('b.js: 创建目录失败')
+  })
+
+  it('取消文件选择（cancelled）时静默返回', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/Download' } as any)
+    ;(window as any).pywebview.api.upload_files = vi.fn().mockResolvedValue({
+      success: false, cancelled: true, reason: null, results: [],
+    })
+    const successSpy = vi.spyOn(ElMessage, 'success')
+    const warningSpy = vi.spyOn(ElMessage, 'warning')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(successSpy).not.toHaveBeenCalled()
+    expect(warningSpy).not.toHaveBeenCalled()
+  })
+
+  it('用户取消目录输入弹窗时静默返回', async () => {
+    const uploadMock = (window as any).pywebview.api.upload_files
+    vi.spyOn(ElMessageBox, 'prompt').mockRejectedValue('cancel')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  it('目录不以 / 开头时提示警告且不调用 upload_files', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+    const uploadMock = (window as any).pywebview.api.upload_files
+    const warningSpy = vi.spyOn(ElMessage, 'warning')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(warningSpy).toHaveBeenCalledWith(expect.stringContaining('绝对路径'))
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+})

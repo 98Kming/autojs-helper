@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { DeviceInfo } from '@/types/device'
 
 const props = defineProps<{ device: DeviceInfo }>()
@@ -27,7 +28,52 @@ const emit = defineEmits<{
   remove: [deviceId: string]
 }>()
 
+const uploading = ref(false)
 
+async function handleUploadFiles() {
+  let targetDir = ''
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '输入设备端目标目录（绝对路径）：',
+      '传输文件到设备',
+      {
+        inputValue: '/sdcard/Download',
+        confirmButtonText: '选择文件…',
+        cancelButtonText: '取消',
+      }
+    )
+    targetDir = value
+  } catch {
+    return // 用户取消
+  }
+  if (!targetDir.startsWith('/')) {
+    ElMessage.warning('目录必须是绝对路径（以 / 开头）')
+    return
+  }
+  const api = window.pywebview?.api
+  if (!api) {
+    ElMessage.info('传输功能需要 pywebview 环境')
+    return
+  }
+  uploading.value = true
+  try {
+    const res = await api.upload_files(props.device.id, targetDir)
+    if (res.cancelled) return
+    const results = res.results || []
+    const ok = results.filter(r => !r.error)
+    const fail = results.filter(r => r.error)
+    if (fail.length === 0) {
+      ElMessage.success(`已传输 ${ok.length} 个文件到设备`)
+    } else {
+      ElMessage.warning(`成功 ${ok.length} 个，失败 ${fail.length} 个`)
+      for (const r of fail) ElMessage.error(`${r.name}: ${r.error}`)
+    }
+  } catch (e) {
+    ElMessage.error('传输失败: ' + String(e))
+  } finally {
+    uploading.value = false
+  }
+}
 </script>
 
 <template>
@@ -59,6 +105,10 @@ const emit = defineEmits<{
       </div>
     </div>
     <div class="detail-actions">
+      <el-button
+        v-if="device.status === 'online'"
+        size="small" :loading="uploading" @click="handleUploadFiles"
+      >传输文件</el-button>
       <el-button
         v-if="device.status === 'online'"
         size="small" @click="emit('disconnect', device.id)"
