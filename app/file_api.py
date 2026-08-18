@@ -22,13 +22,19 @@ class FileTransferAPI:
             )
         except Exception:
             # fallback: tkinter
-            import tkinter.filedialog
-            from tkinter import Tk
-            root = Tk()
-            root.withdraw()
-            file_paths = tkinter.filedialog.askopenfilenames(title="选择要传输的文件")
-            root.destroy()
-            return list(file_paths) if file_paths else None
+            try:
+                import tkinter.filedialog
+                from tkinter import Tk
+                root = Tk()
+                root.withdraw()
+                try:
+                    file_paths = tkinter.filedialog.askopenfilenames(title="选择要传输的文件")
+                finally:
+                    root.destroy()
+                return list(file_paths) if file_paths else None
+            except Exception:
+                # tkinter 也失败（如无显示环境的 TclError），与用户取消等价
+                return None
 
     def upload_files(self, device_id: str, target_dir: str) -> dict:
         """选择本地文件并逐个上传到设备

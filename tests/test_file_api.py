@@ -122,6 +122,23 @@ class TestUploadFiles:
         with pytest.raises(ValueError, match="不在线或不存在"):
             file_api.upload_files("nope", "/sdcard/Download")
 
+    def test_both_dialogs_fail_returns_cancelled(self, api_pair):
+        """webview 与 tkinter 对话框都抛异常 → cancelled=true 不抛异常，tkinter root 被销毁"""
+        file_api, script_api = api_pair
+        _register_conn(script_api)
+        fake_root = mock.Mock()
+        with mock.patch("app.file_api.webview") as mock_webview, \
+                mock.patch("tkinter.Tk", return_value=fake_root), \
+                mock.patch("tkinter.filedialog.askopenfilenames", side_effect=RuntimeError("no display")):
+            mock_webview.windows[0].create_file_dialog.side_effect = RuntimeError("webview 不可用")
+
+            result = file_api.upload_files("dev1", "/sdcard/Download")
+
+        assert result["success"] is False
+        assert result["cancelled"] is True
+        assert result["results"] == []
+        fake_root.destroy.assert_called_once()
+
     def test_file_missing_skips(self, api_pair, tmp_path):
         """选中的文件不存在 → 记录 error 不中断"""
         file_api, script_api = api_pair
