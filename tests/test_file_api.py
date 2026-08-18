@@ -15,7 +15,7 @@ from app.script_api import ScriptAPI
 
 
 @pytest.fixture
-def api_pair(tmp_path):
+def api_pair():
     """返回 (file_api, script_api)，script_api 持有 mock 连接"""
     with tempfile.TemporaryDirectory() as d:
         script_api = ScriptAPI(script_dir=d)
@@ -198,7 +198,7 @@ class TestUploadFilesPathMemory:
         return FileTransferAPI(script_api, state_path=str(state_path)), state_path
 
     def test_initial_directory_from_state(self, api_pair, tmp_path):
-        """已有 state 文件 → create_file_dialog 收到 initial_directory"""
+        """已有 state 文件 → create_file_dialog 收到 directory"""
         file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(tmp_path)})
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
@@ -208,10 +208,10 @@ class TestUploadFilesPathMemory:
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
             mock_webview.FileDialog.OPEN, allow_multiple=True,
-            initial_directory=str(tmp_path))
+            directory=str(tmp_path))
 
     def test_no_state_file_no_initial_directory(self, api_pair, tmp_path):
-        """无 state 文件 → initial_directory=None"""
+        """无 state 文件 → directory=''"""
         file_api, _ = self._make_api_with_state(api_pair, tmp_path)
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
@@ -220,10 +220,10 @@ class TestUploadFilesPathMemory:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, initial_directory=None)
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory='')
 
     def test_state_dir_missing_ignored(self, api_pair, tmp_path):
-        """state 中目录已不存在 → 视为空，initial_directory=None"""
+        """state 中目录已不存在 → 视为空，directory=''"""
         ghost = tmp_path / "gone"
         file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(ghost)})
         _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
@@ -233,7 +233,7 @@ class TestUploadFilesPathMemory:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, initial_directory=None)
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory='')
 
     def test_selection_persists_last_dir(self, api_pair, tmp_path):
         """选择文件后 state 写入新目录（第一个文件的 dirname）"""

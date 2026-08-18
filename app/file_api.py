@@ -42,7 +42,7 @@ class FileTransferAPI:
             return webview.windows[0].create_file_dialog(
                 webview.FileDialog.OPEN,
                 allow_multiple=True,
-                initial_directory=self._last_dir or None,
+                directory=self._last_dir,
             )
         except Exception:
             # fallback: tkinter
@@ -52,7 +52,9 @@ class FileTransferAPI:
                 root = Tk()
                 root.withdraw()
                 try:
-                    file_paths = tkinter.filedialog.askopenfilenames(title="选择要传输的文件")
+                    file_paths = tkinter.filedialog.askopenfilenames(
+                        title="选择要传输的文件", initialdir=self._last_dir or None,
+                    )
                 finally:
                     root.destroy()
                 return list(file_paths) if file_paths else None
@@ -77,9 +79,8 @@ class FileTransferAPI:
         if not file_paths:
             return {"success": False, "cancelled": True, "reason": None, "results": []}
 
-        if file_paths:
-            self._last_dir = os.path.dirname(str(file_paths[0]))
-            self._save_last_dir(self._last_dir)
+        self._last_dir = os.path.dirname(str(file_paths[0]))
+        self._save_last_dir(self._last_dir)
 
         results = []
         for fpath in file_paths:
