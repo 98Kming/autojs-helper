@@ -760,6 +760,29 @@ describe('ImageModule - 发送到设备', () => {
 
     expect(localStorage.getItem('autojs-helper:send-image-target-dir')).toBe('/sdcard/test')
   })
+
+  it('非法目录不写回 localStorage', async () => {
+    localStorage.setItem('autojs-helper:send-image-target-dir', '/sdcard/old')
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(localStorage.getItem('autojs-helper:send-image-target-dir')).toBe('/sdcard/old')
+  })
 })
 
 describe('ImageModule - 色差二值化', () => {

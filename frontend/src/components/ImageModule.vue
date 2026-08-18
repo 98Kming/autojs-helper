@@ -1228,6 +1228,8 @@ async function batchDownload() {
 }
 
 // ---- 发送到设备 ----
+const SEND_TARGET_DIR_KEY = 'autojs-helper:send-image-target-dir'
+
 async function sendImagesToDevices(ids: string[]) {
   if (ids.length === 0) return
   const deviceIds = [...deviceSelectedIds.value]
@@ -1238,7 +1240,7 @@ async function sendImagesToDevices(ids: string[]) {
   const api = window.pywebview?.api
   if (!api) { ElMessage.info('发送功能需要 pywebview 环境'); return }
 
-  let targetDir = localStorage.getItem('autojs-helper:send-image-target-dir') || '/sdcard/AutoJS6/images'
+  let targetDir = localStorage.getItem(SEND_TARGET_DIR_KEY) || '/sdcard/AutoJS6/images'
   try {
     const { value } = await ElMessageBox.prompt(
       '输入设备端目标目录（绝对路径）：',
@@ -1258,7 +1260,7 @@ async function sendImagesToDevices(ids: string[]) {
     return
   }
   // 记住本次目录，下次发送时作为 prompt 默认值
-  localStorage.setItem('autojs-helper:send-image-target-dir', targetDir)
+  localStorage.setItem(SEND_TARGET_DIR_KEY, targetDir)
 
   const total = ids.length * deviceIds.length
   let successCount = 0
