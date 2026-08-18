@@ -200,4 +200,15 @@ describe('DeviceDetail - 传输文件', () => {
 
     expect(localStorage.getItem('autojs-helper:upload-target-dir')).toBe('/sdcard/test')
   })
+
+  it('非法目录不写回 localStorage', async () => {
+    localStorage.setItem('autojs-helper:upload-target-dir', '/sdcard/old')
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(localStorage.getItem('autojs-helper:upload-target-dir')).toBe('/sdcard/old')
+  })
 })
