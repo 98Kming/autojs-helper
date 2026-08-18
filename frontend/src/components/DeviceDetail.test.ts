@@ -128,4 +128,32 @@ describe('DeviceDetail - 传输文件', () => {
     expect(warningSpy).toHaveBeenCalledWith(expect.stringContaining('绝对路径'))
     expect(uploadMock).not.toHaveBeenCalled()
   })
+
+  it('upload_files 抛异常时 ElMessage.error 提示传输失败', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/Download' } as any)
+    ;(window as any).pywebview.api.upload_files = vi.fn().mockRejectedValue(new Error('设备不在线或不存在'))
+    const errorSpy = vi.spyOn(ElMessage, 'error')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('传输失败'))
+  })
+
+  it('返回 reason 时 ElMessage.error 提示原因且不统计结果', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/Download' } as any)
+    ;(window as any).pywebview.api.upload_files = vi.fn().mockResolvedValue({
+      success: false, cancelled: false, reason: '目标目录不能为空', results: [],
+    })
+    const errorSpy = vi.spyOn(ElMessage, 'error')
+    const successSpy = vi.spyOn(ElMessage, 'success')
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(errorSpy).toHaveBeenCalledWith('目标目录不能为空')
+    expect(successSpy).not.toHaveBeenCalled()
+  })
 })

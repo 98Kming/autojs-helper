@@ -59,6 +59,10 @@ async function handleUploadFiles() {
   try {
     const res = await api.upload_files(props.device.id, targetDir)
     if (res.cancelled) return
+    if (res.reason) {
+      ElMessage.error(res.reason)
+      return
+    }
     const results = res.results || []
     const ok = results.filter(r => !r.error)
     const fail = results.filter(r => r.error)
