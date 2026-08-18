@@ -28,6 +28,8 @@ const emit = defineEmits<{
   remove: [deviceId: string]
 }>()
 
+const TARGET_DIR_KEY = 'autojs-helper:upload-target-dir'
+
 const uploading = ref(false)
 
 async function handleUploadFiles() {
@@ -37,7 +39,7 @@ async function handleUploadFiles() {
       '输入设备端目标目录（绝对路径）：',
       '传输文件到设备',
       {
-        inputValue: '/sdcard/Download',
+        inputValue: localStorage.getItem(TARGET_DIR_KEY) || '/sdcard/Download',
         confirmButtonText: '选择文件…',
         cancelButtonText: '取消',
       }
@@ -50,6 +52,7 @@ async function handleUploadFiles() {
     ElMessage.warning('目录必须是绝对路径（以 / 开头）')
     return
   }
+  localStorage.setItem(TARGET_DIR_KEY, targetDir)
   const api = window.pywebview?.api
   if (!api) {
     ElMessage.info('传输功能需要 pywebview 环境')

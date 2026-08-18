@@ -17,6 +17,7 @@ function makeDevice(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
 
 describe('DeviceDetail - 传输文件', () => {
   beforeEach(() => {
+    localStorage.clear()
     ;(window as any).pywebview = {
       api: {
         upload_files: vi.fn().mockResolvedValue({
@@ -155,5 +156,48 @@ describe('DeviceDetail - 传输文件', () => {
 
     expect(errorSpy).toHaveBeenCalledWith('目标目录不能为空')
     expect(successSpy).not.toHaveBeenCalled()
+  })
+
+  it('prompt 默认值使用 localStorage 中上次的目录', async () => {
+    localStorage.setItem('autojs-helper:upload-target-dir', '/sdcard/AutoJS6')
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/AutoJS6' } as any)
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/AutoJS6' })
+    )
+  })
+
+  it('无 localStorage 值时 prompt 默认 /sdcard/Download', async () => {
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/Download' } as any)
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/Download' })
+    )
+  })
+
+  it('确认目录后写回 localStorage', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    ;(window as any).pywebview.api.upload_files = vi.fn().mockResolvedValue({
+      success: true, cancelled: false, reason: null,
+      results: [{ name: 'a.js', size: 10, path: '/sdcard/test/a.js', error: null }],
+    })
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(localStorage.getItem('autojs-helper:upload-target-dir')).toBe('/sdcard/test')
   })
 })
