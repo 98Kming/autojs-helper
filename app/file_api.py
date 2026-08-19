@@ -5,12 +5,15 @@ import os
 import webview
 
 from app.script_api import ScriptAPI
+from app.store import DeviceStore
+
+FILE_PICK_LAST_DIR_KEY = "file-pick-last-dir"
 
 
 class FileTransferAPI:
     """选择 PC 本地任意文件上传到设备，通过 ScriptAPI 获取设备连接"""
 
-    def __init__(self, script_api: ScriptAPI, store=None):
+    def __init__(self, script_api: ScriptAPI, store: DeviceStore | None = None):
         """store: DeviceStore | None，None 时路径记忆降级为空"""
         self._script = script_api
         self._store = store
@@ -20,13 +23,13 @@ class FileTransferAPI:
         """读取上次文件选择目录，目录已不存在则视为空"""
         if not self._store:
             return ""
-        d = self._store.get_setting("file-pick-last-dir") or ""
+        d = self._store.get_setting(FILE_PICK_LAST_DIR_KEY) or ""
         return d if d and os.path.isdir(d) else ""
 
     def _save_last_dir(self, d: str) -> None:
         """持久化上次文件选择目录，失败静默（store 内部已静默）"""
         if self._store:
-            self._store.set_setting("file-pick-last-dir", d)
+            self._store.set_setting(FILE_PICK_LAST_DIR_KEY, d)
 
     def _pick_files(self):
         """弹出系统文件对话框多选文件，取消返回 None"""

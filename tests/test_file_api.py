@@ -260,3 +260,16 @@ class TestUploadFilesPathMemory:
             result = file_api.upload_files("dev1", "/sdcard/Download")
         assert result["cancelled"] is True
         assert file_api._store.get_setting("file-pick-last-dir") is None
+
+    def test_no_store_graceful(self, api_pair, tmp_path):
+        """无 store（内存模式）：directory='' 且选择文件后不写入"""
+        _, script_api = api_pair
+        file_api = FileTransferAPI(script_api)  # 不传 store
+        _register_conn(script_api, upload_result={"success": True, "path": "/x/a.js"})
+        f = tmp_path / "a.js"
+        f.write_bytes(b"x")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
+            file_api.upload_files("dev1", "/sdcard/Download")
+        mock_webview.windows[0].create_file_dialog.assert_called_once_with(
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory="")
