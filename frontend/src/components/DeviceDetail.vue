@@ -28,18 +28,27 @@ const emit = defineEmits<{
   remove: [deviceId: string]
 }>()
 
-const TARGET_DIR_KEY = 'autojs-helper:upload-target-dir'
+const UPLOAD_TARGET_DIR_KEY = 'upload-target-dir'
 
 const uploading = ref(false)
 
 async function handleUploadFiles() {
+  const api = window.pywebview?.api
+  if (!api) {
+    ElMessage.info('传输功能需要 pywebview 环境')
+    return
+  }
+  let remembered: { key: string; value: string | null } | null = null
+  try {
+    remembered = await api.get_remembered_path(UPLOAD_TARGET_DIR_KEY)
+  } catch { /* 读取失败用默认目录 */ }
   let targetDir = ''
   try {
     const { value } = await ElMessageBox.prompt(
       '输入设备端目标目录（绝对路径）：',
       '传输文件到设备',
       {
-        inputValue: localStorage.getItem(TARGET_DIR_KEY) || '/sdcard/Download',
+        inputValue: remembered?.value || '/sdcard/Download',
         confirmButtonText: '选择文件…',
         cancelButtonText: '取消',
       }
@@ -52,12 +61,9 @@ async function handleUploadFiles() {
     ElMessage.warning('目录必须是绝对路径（以 / 开头）')
     return
   }
-  localStorage.setItem(TARGET_DIR_KEY, targetDir)
-  const api = window.pywebview?.api
-  if (!api) {
-    ElMessage.info('传输功能需要 pywebview 环境')
-    return
-  }
+  try {
+    await api.set_remembered_path(UPLOAD_TARGET_DIR_KEY, targetDir)
+  } catch { /* 记忆失败不阻塞上传 */ }
   uploading.value = true
   try {
     const res = await api.upload_files(props.device.id, targetDir)

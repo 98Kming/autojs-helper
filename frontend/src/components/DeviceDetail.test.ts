@@ -17,13 +17,14 @@ function makeDevice(overrides: Partial<DeviceInfo> = {}): DeviceInfo {
 
 describe('DeviceDetail - 传输文件', () => {
   beforeEach(() => {
-    localStorage.clear()
     ;(window as any).pywebview = {
       api: {
         upload_files: vi.fn().mockResolvedValue({
           success: true, cancelled: false, reason: null,
           results: [{ name: 'a.js', size: 10, path: '/sdcard/Download/a.js', error: null }],
         }),
+        get_remembered_path: vi.fn().mockResolvedValue({ key: '', value: null }),
+        set_remembered_path: vi.fn().mockResolvedValue({ success: true }),
       },
     }
   })
@@ -158,8 +159,9 @@ describe('DeviceDetail - 传输文件', () => {
     expect(successSpy).not.toHaveBeenCalled()
   })
 
-  it('prompt 默认值使用 localStorage 中上次的目录', async () => {
-    localStorage.setItem('autojs-helper:upload-target-dir', '/sdcard/AutoJS6')
+  it('prompt 默认值使用 get_remembered_path 返回的目录', async () => {
+    ;(window as any).pywebview.api.get_remembered_path = vi.fn()
+      .mockResolvedValue({ key: 'upload-target-dir', value: '/sdcard/AutoJS6' })
     const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
       .mockResolvedValue({ value: '/sdcard/AutoJS6' } as any)
 
@@ -173,7 +175,7 @@ describe('DeviceDetail - 传输文件', () => {
     )
   })
 
-  it('无 localStorage 值时 prompt 默认 /sdcard/Download', async () => {
+  it('get_remembered_path 无值时 prompt 默认 /sdcard/Download', async () => {
     const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
       .mockResolvedValue({ value: '/sdcard/Download' } as any)
 
@@ -187,28 +189,25 @@ describe('DeviceDetail - 传输文件', () => {
     )
   })
 
-  it('确认目录后写回 localStorage', async () => {
+  it('确认目录后调用 set_remembered_path', async () => {
     vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
-    ;(window as any).pywebview.api.upload_files = vi.fn().mockResolvedValue({
-      success: true, cancelled: false, reason: null,
-      results: [{ name: 'a.js', size: 10, path: '/sdcard/test/a.js', error: null }],
-    })
+    const setMock = (window as any).pywebview.api.set_remembered_path
 
     const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
     await findUploadBtn(wrapper)!.trigger('click')
     await flushPromises()
 
-    expect(localStorage.getItem('autojs-helper:upload-target-dir')).toBe('/sdcard/test')
+    expect(setMock).toHaveBeenCalledWith('upload-target-dir', '/sdcard/test')
   })
 
-  it('非法目录不写回 localStorage', async () => {
-    localStorage.setItem('autojs-helper:upload-target-dir', '/sdcard/old')
+  it('非法目录不调用 set_remembered_path', async () => {
     vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+    const setMock = (window as any).pywebview.api.set_remembered_path
 
     const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
     await findUploadBtn(wrapper)!.trigger('click')
     await flushPromises()
 
-    expect(localStorage.getItem('autojs-helper:upload-target-dir')).toBe('/sdcard/old')
+    expect(setMock).not.toHaveBeenCalled()
   })
 })

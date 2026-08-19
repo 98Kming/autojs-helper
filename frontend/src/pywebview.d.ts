@@ -95,6 +95,10 @@ declare global {
 
         // 勾选状态
         set_selected: (device_id: string, selected: boolean) => Promise<Record<string, unknown>>
+
+        // 路径记忆
+        get_remembered_path: (key: string) => Promise<{ key: string; value: string | null }>
+        set_remembered_path: (key: string, path: string) => Promise<{ success: boolean }>
       }
     }
   }

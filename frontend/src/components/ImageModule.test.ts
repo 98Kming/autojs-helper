@@ -28,6 +28,8 @@ beforeEach(() => {
       screenshot_multi: vi.fn().mockResolvedValue([]),
       find_image_on_device: vi.fn(),
       send_image_to_device: vi.fn().mockResolvedValue({ device_id: '', success: true, path: null, error: null }),
+      get_remembered_path: vi.fn().mockResolvedValue({ key: '', value: null }),
+      set_remembered_path: vi.fn().mockResolvedValue({ success: true }),
     },
   }
 })
@@ -684,8 +686,9 @@ describe('ImageModule - 发送到设备', () => {
     expect(document.body.textContent).toContain('已发送 1/1 份到设备')
   })
 
-  it('prompt 默认值使用 localStorage 中上次的目录', async () => {
-    localStorage.setItem('autojs-helper:send-image-target-dir', '/sdcard/mem')
+  it('prompt 默认值使用 get_remembered_path 返回的目录', async () => {
+    ;(window as any).pywebview.api.get_remembered_path = vi.fn()
+      .mockResolvedValue({ key: 'send-image-target-dir', value: '/sdcard/mem' })
     const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
       .mockResolvedValue({ value: '/sdcard/mem' } as any)
     useDevices().devices.value = [{
@@ -711,8 +714,7 @@ describe('ImageModule - 发送到设备', () => {
     )
   })
 
-  it('无 localStorage 值时 prompt 默认 /sdcard/AutoJS6/images', async () => {
-    localStorage.removeItem('autojs-helper:send-image-target-dir')
+  it('get_remembered_path 无值时 prompt 默认 /sdcard/AutoJS6/images', async () => {
     const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
       .mockResolvedValue({ value: '/sdcard/AutoJS6/images' } as any)
     useDevices().devices.value = [{
@@ -738,9 +740,9 @@ describe('ImageModule - 发送到设备', () => {
     )
   })
 
-  it('确认目录后写回 localStorage', async () => {
-    localStorage.removeItem('autojs-helper:send-image-target-dir')
+  it('确认目录后调用 set_remembered_path', async () => {
     vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    const setMock = (window as any).pywebview.api.set_remembered_path
     useDevices().devices.value = [{
       id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
       latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
@@ -758,12 +760,12 @@ describe('ImageModule - 发送到设备', () => {
     await sendBtn.trigger('click')
     await flushPromises()
 
-    expect(localStorage.getItem('autojs-helper:send-image-target-dir')).toBe('/sdcard/test')
+    expect(setMock).toHaveBeenCalledWith('send-image-target-dir', '/sdcard/test')
   })
 
-  it('非法目录不写回 localStorage', async () => {
-    localStorage.setItem('autojs-helper:send-image-target-dir', '/sdcard/old')
+  it('非法目录不调用 set_remembered_path', async () => {
     vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+    const setMock = (window as any).pywebview.api.set_remembered_path
     useDevices().devices.value = [{
       id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
       latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
@@ -781,7 +783,7 @@ describe('ImageModule - 发送到设备', () => {
     await sendBtn.trigger('click')
     await flushPromises()
 
-    expect(localStorage.getItem('autojs-helper:send-image-target-dir')).toBe('/sdcard/old')
+    expect(setMock).not.toHaveBeenCalled()
   })
 })
 
