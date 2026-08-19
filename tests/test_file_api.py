@@ -3,7 +3,6 @@
 mock 文件对话框与 DeviceConnection.upload_file，不依赖真实设备。
 """
 
-import json
 import os
 import tempfile
 from unittest import mock
@@ -12,15 +11,16 @@ import pytest
 
 from app.file_api import FileTransferAPI
 from app.script_api import ScriptAPI
+from app.store import DeviceStore
 
 
 @pytest.fixture
-def api_pair():
-    """返回 (file_api, script_api)，script_api 持有 mock 连接"""
+def api_pair(tmp_path):
+    """返回 (file_api, script_api)，script_api 持有 mock 连接，store 为临时 DeviceStore"""
     with tempfile.TemporaryDirectory() as d:
         script_api = ScriptAPI(script_dir=d)
-        state_path = os.path.join(d, "file_transfer.json")
-        file_api = FileTransferAPI(script_api, state_path=state_path)
+        store = DeviceStore(str(tmp_path / "test.db"))
+        file_api = FileTransferAPI(script_api, store=store)
         yield file_api, script_api
 
 
@@ -187,20 +187,20 @@ class TestUploadFiles:
 
 
 class TestUploadFilesPathMemory:
-    """记住上次文件选择目录"""
+    """记住上次文件选择目录（settings 表）"""
 
-    def _make_api_with_state(self, api_pair, tmp_path, state_content=None):
-        """重建 FileTransferAPI，注入 state 文件"""
+    def _preset(self, api_pair, directory):
+        """预置 store 中的上次目录"""
+        file_api, _ = api_pair
+        file_api._store.set_setting("file-pick-last-dir", directory)
+
+    def test_initial_directory_from_store(self, api_pair, tmp_path):
+        """store 已有目录 → create_file_dialog 收到 directory"""
         file_api, script_api = api_pair
-        state_path = tmp_path / "state.json"
-        if state_content is not None:
-            state_path.write_text(json.dumps(state_content), encoding="utf-8")
-        return FileTransferAPI(script_api, state_path=str(state_path)), state_path
-
-    def test_initial_directory_from_state(self, api_pair, tmp_path):
-        """已有 state 文件 → create_file_dialog 收到 directory"""
-        file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(tmp_path)})
-        _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
+        self._preset(api_pair, str(tmp_path))
+        # FileTransferAPI 在构造时读取 store，预置后重建以模拟上次会话已写入目录
+        file_api = FileTransferAPI(script_api, store=file_api._store)
+        _register_conn(script_api, upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
         f.write_bytes(b"x")
         with mock.patch("app.file_api.webview") as mock_webview:
@@ -210,40 +210,38 @@ class TestUploadFilesPathMemory:
             mock_webview.FileDialog.OPEN, allow_multiple=True,
             directory=str(tmp_path))
 
-    def test_no_state_file_no_initial_directory(self, api_pair, tmp_path):
-        """无 state 文件 → directory=''"""
-        file_api, _ = self._make_api_with_state(api_pair, tmp_path)
-        _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
+    def test_no_stored_dir_no_initial_directory(self, api_pair, tmp_path):
+        """store 无记录 → directory=''"""
+        file_api, script_api = api_pair
+        _register_conn(script_api, upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
         f.write_bytes(b"x")
         with mock.patch("app.file_api.webview") as mock_webview:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, directory='')
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory="")
 
-    def test_state_dir_missing_ignored(self, api_pair, tmp_path):
-        """state 中目录已不存在 → 视为空，directory=''"""
+    def test_stored_dir_missing_ignored(self, api_pair, tmp_path):
+        """store 中目录已不存在 → 视为空，directory=''"""
+        file_api, script_api = api_pair
         ghost = tmp_path / "gone"
-        file_api, _ = self._make_api_with_state(api_pair, tmp_path, {"last_pick_dir": str(ghost)})
-        _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
+        self._preset(api_pair, str(ghost))
+        # 同 test_initial_directory_from_store：构造时读取 store，预置后重建
+        file_api = FileTransferAPI(script_api, store=file_api._store)
+        _register_conn(script_api, upload_result={"success": True, "path": "/x/a.js"})
         f = tmp_path / "a.js"
         f.write_bytes(b"x")
         with mock.patch("app.file_api.webview") as mock_webview:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
-            mock_webview.FileDialog.OPEN, allow_multiple=True, directory='')
-
-    def test_state_top_level_not_dict(self, api_pair, tmp_path):
-        """state 顶层非 dict（如 [1,2,3]）→ 不抛异常，视为无历史目录"""
-        file_api, _ = self._make_api_with_state(api_pair, tmp_path, [1, 2, 3])
-        assert file_api._last_dir == ""
+            mock_webview.FileDialog.OPEN, allow_multiple=True, directory="")
 
     def test_selection_persists_last_dir(self, api_pair, tmp_path):
-        """选择文件后 state 写入新目录（第一个文件的 dirname）"""
-        file_api, state_path = self._make_api_with_state(api_pair, tmp_path)
-        _register_conn(api_pair[1], upload_result={"success": True, "path": "/x/a.js"})
+        """选择文件后 store 写入新目录（第一个文件的 dirname）"""
+        file_api, script_api = api_pair
+        _register_conn(script_api, upload_result={"success": True, "path": "/x/a.js"})
         subdir = tmp_path / "sub"
         subdir.mkdir()
         f = subdir / "a.js"
@@ -251,15 +249,14 @@ class TestUploadFilesPathMemory:
         with mock.patch("app.file_api.webview") as mock_webview:
             mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
             file_api.upload_files("dev1", "/sdcard/Download")
-        saved = json.loads(state_path.read_text(encoding="utf-8"))
-        assert saved["last_pick_dir"] == str(subdir)
+        assert file_api._store.get_setting("file-pick-last-dir") == str(subdir)
 
-    def test_cancel_keeps_state(self, api_pair, tmp_path):
-        """取消选择 → 不创建/不修改 state 文件"""
-        file_api, state_path = self._make_api_with_state(api_pair, tmp_path)
-        _register_conn(api_pair[1])
+    def test_cancel_keeps_store(self, api_pair):
+        """取消选择 → store 不写入"""
+        file_api, script_api = api_pair
+        _register_conn(script_api)
         with mock.patch("app.file_api.webview") as mock_webview:
             mock_webview.windows[0].create_file_dialog.return_value = None
             result = file_api.upload_files("dev1", "/sdcard/Download")
         assert result["cancelled"] is True
-        assert not state_path.exists()
+        assert file_api._store.get_setting("file-pick-last-dir") is None

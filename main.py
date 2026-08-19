@@ -26,7 +26,7 @@ class _RootAPI:
         self._image = ImageAPI(image_dir=image_dir)
         self._script = ScriptAPI(script_dir=script_dir)
         self._image_proc = ImageProcessAPI(self._image)
-        self._file = FileTransferAPI(self._script)
+        self._file = FileTransferAPI(self._script, store=self._device._store)
 
         # 后台自动重连上次在线的设备，确保 ScriptAPI 也注册连接
         try:
