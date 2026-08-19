@@ -439,3 +439,18 @@ class TestRememberedPath:
         """无 db（内存模式）：get 返回 value=None，set 不抛异常"""
         assert root_api.get_remembered_path("k")["value"] is None
         assert root_api.set_remembered_path("k", "/x")["success"] is True
+
+    def test_restart_persists(self, tmp_path):
+        """模拟应用重启：close 后用同一 db_path 重建 _RootAPI，记忆仍在"""
+        with tempfile.TemporaryDirectory() as d:
+            with tempfile.TemporaryDirectory() as img_d:
+                db_path = str(tmp_path / "test.db")
+                api1 = _RootAPI(db_path=db_path, script_dir=d, image_dir=img_d)
+                api1.set_remembered_path("upload-target-dir", "/sdcard/Download")
+                api1.close()
+                api2 = _RootAPI(db_path=db_path, script_dir=d, image_dir=img_d)
+                try:
+                    result = api2.get_remembered_path("upload-target-dir")
+                finally:
+                    api2.close()
+        assert result["value"] == "/sdcard/Download"
