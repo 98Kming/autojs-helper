@@ -174,6 +174,19 @@ class DeviceAPI:
                 self._store.insert(dev)
             return dev.to_dict()
 
+    # ---- 路径记忆 ----
+
+    def get_remembered_path(self, key: str) -> dict:
+        """读取记住的路径，不存在返回 value=None（内存模式同样返回 None）"""
+        value = self._store.get_setting(key) if self._store else None
+        return {"key": key, "value": value}
+
+    def set_remembered_path(self, key: str, path: str) -> dict:
+        """写入记住的路径，内存模式或持久化失败时静默"""
+        if self._store:
+            self._store.set_setting(key, path)
+        return {"success": True}
+
     def _auto_reconnect_online(self, online_ids: list[str]) -> None:
         """后台重连上次在线的设备"""
         for device_id in online_ids:

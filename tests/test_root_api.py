@@ -393,3 +393,49 @@ class TestRootAPIUploadFiles:
         })
         result = root_api.upload_files("dev1", "/sdcard/Download")
         assert result["cancelled"] is True
+
+
+@pytest.fixture
+def root_api_db(tmp_path):
+    """带临时 SQLite 数据库的 _RootAPI（现有 root_api 是内存模式）"""
+    with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as img_d:
+            api = _RootAPI(db_path=str(tmp_path / "test.db"), script_dir=d, image_dir=img_d)
+            yield api
+            api.close()
+
+
+class TestRememberedPath:
+    """路径记忆：settings 表持久化 + 转发层"""
+
+    def test_set_get_roundtrip(self, root_api_db):
+        """set 后 get 能往返读回（真实 sqlite）"""
+        root_api_db.set_remembered_path("upload-target-dir", "/sdcard/Download")
+        result = root_api_db.get_remembered_path("upload-target-dir")
+        assert result["key"] == "upload-target-dir"
+        assert result["value"] == "/sdcard/Download"
+
+    def test_get_missing_returns_none(self, root_api_db):
+        """不存在的 key 返回 value=None"""
+        result = root_api_db.get_remembered_path("nope")
+        assert result["key"] == "nope"
+        assert result["value"] is None
+
+    def test_get_forwarded_to_device(self, root_api):
+        """get_remembered_path 透传到 DeviceAPI"""
+        root_api._device.get_remembered_path = mock.Mock(return_value={"key": "k", "value": "v"})
+        result = root_api.get_remembered_path("k")
+        assert result["value"] == "v"
+        root_api._device.get_remembered_path.assert_called_once_with("k")
+
+    def test_set_forwarded_to_device(self, root_api):
+        """set_remembered_path 透传到 DeviceAPI"""
+        root_api._device.set_remembered_path = mock.Mock(return_value={"success": True})
+        result = root_api.set_remembered_path("k", "/x")
+        assert result["success"] is True
+        root_api._device.set_remembered_path.assert_called_once_with("k", "/x")
+
+    def test_memory_mode_graceful(self, root_api):
+        """无 db（内存模式）：get 返回 value=None，set 不抛异常"""
+        assert root_api.get_remembered_path("k")["value"] is None
+        assert root_api.set_remembered_path("k", "/x")["success"] is True

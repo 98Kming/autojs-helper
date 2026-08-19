@@ -83,6 +83,12 @@ class _RootAPI:
     def set_selected(self, device_id: str, selected: bool) -> dict:
         return self._device.set_selected(device_id, selected)
 
+    def get_remembered_path(self, key: str) -> dict:
+        return self._device.get_remembered_path(key)
+
+    def set_remembered_path(self, key: str, path: str) -> dict:
+        return self._device.set_remembered_path(key, path)
+
     # ---- ImageAPI 转发 ----
 
     def list_images(self) -> list[dict]:
