@@ -210,4 +210,31 @@ describe('DeviceDetail - 传输文件', () => {
 
     expect(setMock).not.toHaveBeenCalled()
   })
+
+  it('get_remembered_path 失败时 prompt 用默认目录', async () => {
+    ;(window as any).pywebview.api.get_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/Download' } as any)
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/Download' })
+    )
+  })
+
+  it('set_remembered_path 失败不阻塞上传', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    ;(window as any).pywebview.api.set_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
+    const uploadMock = (window as any).pywebview.api.upload_files
+
+    const wrapper = mount(DeviceDetail, { props: { device: makeDevice() } })
+    await findUploadBtn(wrapper)!.trigger('click')
+    await flushPromises()
+
+    expect(uploadMock).toHaveBeenCalledWith('dev1', '/sdcard/test')
+  })
 })

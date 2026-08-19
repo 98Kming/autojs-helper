@@ -785,6 +785,57 @@ describe('ImageModule - 发送到设备', () => {
 
     expect(setMock).not.toHaveBeenCalled()
   })
+
+  it('get_remembered_path 失败时 prompt 用默认目录', async () => {
+    ;(window as any).pywebview.api.get_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
+    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
+      .mockResolvedValue({ value: '/sdcard/AutoJS6/images' } as any)
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(promptSpy).toHaveBeenCalledWith(
+      expect.any(String), expect.any(String),
+      expect.objectContaining({ inputValue: '/sdcard/AutoJS6/images' })
+    )
+  })
+
+  it('set_remembered_path 失败不阻塞发送', async () => {
+    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    ;(window as any).pywebview.api.set_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
+    const sendMock = (window as any).pywebview.api.send_image_to_device
+    useDevices().devices.value = [{
+      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
+      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
+      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
+    }]
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+
+    expect(sendMock).toHaveBeenCalled()
+  })
 })
 
 describe('ImageModule - 色差二值化', () => {
