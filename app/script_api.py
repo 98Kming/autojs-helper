@@ -296,7 +296,8 @@ class ScriptAPI:
 
     def send_image_to_device(self, device_id: str, img_id: str, target_dir: str,
                              image_api: ImageAPI | None = None,
-                             timeout: float = 60.0) -> dict:
+                             timeout: float = 60.0,
+                             overwrite: bool = False) -> dict:
         """将图片库中的图片上传到设备存储
 
         Args:
@@ -305,6 +306,7 @@ class ScriptAPI:
             target_dir: 设备端目标目录（绝对路径）
             image_api: ImageAPI 实例（用于读取图片数据）
             timeout: 超时秒数（大图传输预留）
+            overwrite: True 时覆盖同名文件，False 时设备端自动改名
 
         Returns:
             dict: {"device_id", "success", "path", "error"}
@@ -337,7 +339,7 @@ class ScriptAPI:
             }
 
         try:
-            resp = conn.upload_file(target_dir, img_id, raw, timeout=timeout)
+            resp = conn.upload_file(target_dir, img_id, raw, timeout=timeout, overwrite=overwrite)
             return {
                 "device_id": device_id,
                 "success": resp.get("success", False),

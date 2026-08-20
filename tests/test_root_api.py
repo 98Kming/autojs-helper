@@ -360,7 +360,28 @@ class TestRootAPISendImage:
         result = root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
         assert result["success"] is True
         root_api._script.send_image_to_device.assert_called_once_with(
-            "dev1", "a.png", "/sdcard/AutoJS6/images", image_api=mock.ANY)
+            "dev1", "a.png", "/sdcard/AutoJS6/images", image_api=mock.ANY, overwrite=False)
+
+    def test_send_image_overwrite_forwarded(self, root_api):
+        """overwrite=True 透传到 ScriptAPI.send_image_to_device"""
+        root_api._script.send_image_to_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": True,
+            "path": "/sdcard/AutoJS6/images/a.png", "error": None,
+        })
+        result = root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images", overwrite=True)
+        assert result["success"] is True
+        root_api._script.send_image_to_device.assert_called_once_with(
+            "dev1", "a.png", "/sdcard/AutoJS6/images", image_api=mock.ANY, overwrite=True)
+
+    def test_send_image_overwrite_default_false(self, root_api):
+        """缺省时透传 overwrite=False"""
+        root_api._script.send_image_to_device = mock.Mock(return_value={
+            "device_id": "dev1", "success": False,
+            "path": None, "error": "x",
+        })
+        root_api.send_image_to_device("dev1", "a.png", "/sdcard/AutoJS6/images")
+        root_api._script.send_image_to_device.assert_called_once_with(
+            "dev1", "a.png", "/sdcard/AutoJS6/images", image_api=mock.ANY, overwrite=False)
 
     def test_send_image_to_device_error_forwarded(self, root_api):
         """设备端失败时错误原样返回,不抛异常"""

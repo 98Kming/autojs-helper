@@ -152,10 +152,11 @@ class _RootAPI:
         # 只透传 device_id/region/image_base64，timeout 用 ScriptAPI 默认值
         return self._script.ocr_on_device(device_id, region, image_base64)
 
-    def send_image_to_device(self, device_id: str, img_id: str, target_dir: str) -> dict:
-        # 只透传 device_id/img_id/target_dir，timeout 用 ScriptAPI 默认值
+    def send_image_to_device(self, device_id: str, img_id: str, target_dir: str,
+                             overwrite: bool = False) -> dict:
+        # 只透传 device_id/img_id/target_dir/overwrite，timeout 用 ScriptAPI 默认值
         return self._script.send_image_to_device(device_id, img_id, target_dir,
-                                                 image_api=self._image)
+                                                 image_api=self._image, overwrite=overwrite)
 
     def upload_files(self, device_id: str, target_dir: str) -> dict:
         # 只透传 device_id/target_dir，文件选择在 FileTransferAPI 内完成

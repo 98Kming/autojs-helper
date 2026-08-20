@@ -290,7 +290,7 @@ class DeviceConnection:
             raise ConnectionError(f"ocr 失败: {e}") from e
 
     def upload_file(self, target_dir: str, filename: str, data: bytes,
-                    timeout: float = 60.0) -> dict:
+                    timeout: float = 60.0, overwrite: bool = False) -> dict:
         """POST /upload 上传图片到设备存储
 
         Args:
@@ -298,6 +298,7 @@ class DeviceConnection:
             filename: 目标文件名
             data: 图片原始字节
             timeout: 超时秒数（大图传输预留）
+            overwrite: True 时覆盖同名文件，False 时设备端自动改名
 
         Returns:
             dict: {"success": True, "path": "..."}
@@ -307,6 +308,8 @@ class DeviceConnection:
             ConnectionError
         """
         url = f"{self.base_url}/upload?dir={quote(target_dir, safe='')}&name={quote(filename, safe='')}"
+        if overwrite:
+            url += "&overwrite=1"
         try:
             req = urllib.request.Request(url, data=data, method="POST")
             req.add_header("Content-Type", "application/octet-stream")

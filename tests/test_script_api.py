@@ -366,6 +366,46 @@ class TestCodeExec:
         assert f"name={quote('模板 图.png', safe='')}" in path
         assert "%20" in path  # 空格确实被编码
 
+    def test_send_image_to_device_overwrite_url_param(self, api, mock_server, image_api):
+        """overwrite=True 时请求 URL 含 overwrite=1"""
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("template.png", b64)
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "template.png", "/sdcard/AutoJS6/images",
+                                          image_api=image_api, overwrite=True)
+        assert result["success"] is True
+        path, _ = mock_server[2].RequestHandlerClass.upload_log[-1]
+        assert "overwrite=1" in path
+
+    def test_send_image_to_device_default_no_overwrite_param(self, api, mock_server, image_api):
+        """默认（不覆盖）请求 URL 不含 overwrite 参数"""
+        minimal_png = bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452"
+            "00010000000108060000001f15c48900"
+            "00000a49444154789c62600000000200"
+            "0141f98bc20000000049454e44ae4260"
+            "82"
+        )
+        import base64
+        b64 = base64.b64encode(minimal_png).decode("ascii")
+        image_api.save_image("template.png", b64)
+        host, port, _ = mock_server
+        api.add_device_connection("dev1", host, port)
+        result = api.send_image_to_device("dev1", "template.png", "/sdcard/AutoJS6/images",
+                                          image_api=image_api)
+        assert result["success"] is True
+        path, _ = mock_server[2].RequestHandlerClass.upload_log[-1]
+        assert "overwrite" not in path
+
 
 # --- Mock HTTP Server ---
 
