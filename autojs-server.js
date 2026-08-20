@@ -449,11 +449,44 @@ function handleUpload(outputStream, query, inputStream, contentLength) {
             sendJson(outputStream, 400, { success: false, error: "非法文件名" });
             return;
         }
+        // 覆盖模式：值为 1/true 视为真，直接覆盖同名文件
+        var overwrite = params.overwrite === "1" || params.overwrite === "true";
         dir = dir.replace(/\/+$/, "");
 
         var dirFile = new java.io.File(dir);
         if (!dirFile.exists() && !dirFile.mkdirs()) {
             sendJson(outputStream, 500, { success: false, error: "创建目录失败: " + dir });
+            return;
+        }
+
+        // 覆盖模式：写临时文件成功后 rename 替换；直接 FileOutputStream 打开同名文件会立即截断，
+        // 中途失败（socket 超时等）原文件已损坏，tmp + rename 保证失败时原文件完好
+        if (overwrite) {
+            var tmp = new java.io.File(dirFile, name + ".tmp." + new Date().getTime() + Math.floor(Math.random() * 10000));
+            var fos = new java.io.FileOutputStream(tmp);
+            var written = 0;
+            var buffer = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, 65536);
+            try {
+                while (written < contentLength) {
+                    var n = inputStream.read(buffer, 0, 65536);
+                    if (n < 0) break;
+                    fos.write(buffer, 0, n);
+                    written += n;
+                }
+            } finally {
+                fos.close();
+            }
+            if (written !== contentLength) {
+                tmp.delete();
+                sendJson(outputStream, 500, { success: false, error: "上传不完整: " + written + "/" + contentLength });
+                return;
+            }
+            if (!tmp.renameTo(new java.io.File(dirFile, name))) {
+                tmp.delete();
+                sendJson(outputStream, 500, { success: false, error: "覆盖目标文件失败: " + name });
+                return;
+            }
+            sendJson(outputStream, 200, { success: true, path: dir + "/" + name });
             return;
         }
 
@@ -495,8 +528,9 @@ function handleUpload(outputStream, query, inputStream, contentLength) {
         }
         sendJson(outputStream, 200, { success: true, path: dir + "/" + finalName });
     } catch (e) {
-        // 上传中途异常（如 socket 超时）时清理已创建的目标文件，避免残留空文件
+        // 上传中途异常（如 socket 超时）时清理已创建的目标文件/临时文件，避免残留
         try { if (target) target.delete(); } catch (e2) {}
+        try { if (tmp) tmp.delete(); } catch (e3) {}
         sendJson(outputStream, 500, { success: false, error: e.message || String(e) });
     }
 }
