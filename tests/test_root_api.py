@@ -405,7 +405,7 @@ class TestRootAPIUploadFiles:
         })
         result = root_api.upload_files("dev1", "/sdcard/Download")
         assert result["success"] is True
-        root_api._file.upload_files.assert_called_once_with("dev1", "/sdcard/Download")
+        root_api._file.upload_files.assert_called_once_with("dev1", "/sdcard/Download", overwrite=False)
 
     def test_upload_files_cancelled_forwarded(self, root_api):
         """取消状态原样透传"""
@@ -414,6 +414,24 @@ class TestRootAPIUploadFiles:
         })
         result = root_api.upload_files("dev1", "/sdcard/Download")
         assert result["cancelled"] is True
+
+    def test_upload_files_overwrite_forwarded(self, root_api):
+        """overwrite=True 透传到 FileTransferAPI"""
+        root_api._file.upload_files = mock.Mock(return_value={
+            "success": True, "cancelled": False, "reason": None,
+            "results": [{"name": "a.js", "size": 10, "path": "/sdcard/a.js", "error": None}],
+        })
+        result = root_api.upload_files("dev1", "/sdcard/Download", overwrite=True)
+        assert result["success"] is True
+        root_api._file.upload_files.assert_called_once_with("dev1", "/sdcard/Download", overwrite=True)
+
+    def test_upload_files_overwrite_default_false(self, root_api):
+        """缺省时透传 overwrite=False"""
+        root_api._file.upload_files = mock.Mock(return_value={
+            "success": False, "cancelled": False, "reason": "x", "results": [],
+        })
+        root_api.upload_files("dev1", "/sdcard/Download")
+        root_api._file.upload_files.assert_called_once_with("dev1", "/sdcard/Download", overwrite=False)
 
 
 @pytest.fixture

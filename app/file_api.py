@@ -57,8 +57,13 @@ class FileTransferAPI:
                 # tkinter 也失败（如无显示环境的 TclError），与用户取消等价
                 return None
 
-    def upload_files(self, device_id: str, target_dir: str) -> dict:
+    def upload_files(self, device_id: str, target_dir: str, overwrite: bool = False) -> dict:
         """选择本地文件并逐个上传到设备
+
+        Args:
+            device_id: 设备 ID
+            target_dir: 设备端目标目录（绝对路径）
+            overwrite: True 时覆盖同名文件，False 时设备端自动改名
 
         Returns:
             dict: {"success", "cancelled", "reason",
@@ -88,7 +93,7 @@ class FileTransferAPI:
                 entry["size"] = os.path.getsize(fpath)
                 with open(fpath, "rb") as f:
                     data = f.read()
-                resp = conn.upload_file(target_dir, entry["name"], data)
+                resp = conn.upload_file(target_dir, entry["name"], data, overwrite=overwrite)
                 if resp.get("success"):
                     entry["path"] = resp.get("path")
                 else:

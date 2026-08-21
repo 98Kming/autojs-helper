@@ -273,3 +273,29 @@ class TestUploadFilesPathMemory:
             file_api.upload_files("dev1", "/sdcard/Download")
         mock_webview.windows[0].create_file_dialog.assert_called_once_with(
             mock_webview.FileDialog.OPEN, allow_multiple=True, directory="")
+
+
+class TestUploadFilesOverwrite:
+    """upload_files overwrite 参数透传到 conn.upload_file"""
+
+    def test_overwrite_forwarded_to_conn(self, api_pair, tmp_path):
+        """overwrite=True 时 conn.upload_file 收到 overwrite=True"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api, upload_result={"success": True, "path": "/sdcard/a.js"})
+        f = tmp_path / "a.js"
+        f.write_bytes(b"x")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
+            file_api.upload_files("dev1", "/sdcard", overwrite=True)
+        conn.upload_file.assert_called_once_with("/sdcard", "a.js", b"x", overwrite=True)
+
+    def test_overwrite_default_false(self, api_pair, tmp_path):
+        """缺省时 conn.upload_file 收到 overwrite=False"""
+        file_api, script_api = api_pair
+        conn = _register_conn(script_api, upload_result={"success": True, "path": "/sdcard/a.js"})
+        f = tmp_path / "a.js"
+        f.write_bytes(b"x")
+        with mock.patch("app.file_api.webview") as mock_webview:
+            mock_webview.windows[0].create_file_dialog.return_value = (str(f),)
+            file_api.upload_files("dev1", "/sdcard")
+        conn.upload_file.assert_called_once_with("/sdcard", "a.js", b"x", overwrite=False)

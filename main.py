@@ -158,9 +158,9 @@ class _RootAPI:
         return self._script.send_image_to_device(device_id, img_id, target_dir,
                                                  image_api=self._image, overwrite=overwrite)
 
-    def upload_files(self, device_id: str, target_dir: str) -> dict:
-        # 只透传 device_id/target_dir，文件选择在 FileTransferAPI 内完成
-        return self._file.upload_files(device_id, target_dir)
+    def upload_files(self, device_id: str, target_dir: str, overwrite: bool = False) -> dict:
+        # 只透传 device_id/target_dir/overwrite，文件选择在 FileTransferAPI 内完成
+        return self._file.upload_files(device_id, target_dir, overwrite=overwrite)
 
     # ---- ScriptAPI 转发 ----
 
