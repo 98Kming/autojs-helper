@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { DeviceInfo } from '@/types/device'
 
@@ -29,8 +29,12 @@ const emit = defineEmits<{
 }>()
 
 const UPLOAD_TARGET_DIR_KEY = 'upload-target-dir'
+const UPLOAD_OVERWRITE_KEY = 'file-upload-overwrite'
 
 const uploading = ref(false)
+// 弹窗内受控状态（VNode 绑定，Element Plus MessageBox 的自定义 message 无法用 v-model）
+const dirInput = ref('')
+const overwriteInput = ref(false)
 
 async function handleUploadFiles() {
   const api = window.pywebview?.api
@@ -38,25 +42,41 @@ async function handleUploadFiles() {
     ElMessage.info('传输功能需要 pywebview 环境')
     return
   }
-  let remembered: { key: string; value: string | null } | null = null
   try {
-    remembered = await api.get_remembered_path(UPLOAD_TARGET_DIR_KEY)
-  } catch { /* 读取失败用默认目录 */ }
-  let targetDir = ''
-  try {
-    const { value } = await ElMessageBox.prompt(
-      '输入设备端目标目录（绝对路径）：',
-      '传输文件到设备',
-      {
-        inputValue: remembered?.value || '/sdcard/Download',
-        confirmButtonText: '选择文件…',
-        cancelButtonText: '取消',
-      }
-    )
-    targetDir = value
+    const [dir, overwrite] = await Promise.all([
+      api.get_remembered_path(UPLOAD_TARGET_DIR_KEY),
+      api.get_remembered_path(UPLOAD_OVERWRITE_KEY),
+    ])
+    dirInput.value = dir?.value || '/sdcard/Download'
+    overwriteInput.value = overwrite?.value === '1'
   } catch {
-    return // 用户取消
+    // 读取失败用默认目录与默认不覆盖
+    dirInput.value = '/sdcard/Download'
+    overwriteInput.value = false
   }
+  try {
+    await ElMessageBox.confirm(
+      h('div', { class: 'transfer-dialog' }, [
+        h('input', {
+          value: dirInput.value,
+          onInput: (e: Event) => { dirInput.value = (e.target as HTMLInputElement).value },
+        }),
+        h('label', { style: 'display:flex;align-items:center;margin-top:8px;' }, [
+          h('input', {
+            type: 'checkbox',
+            checked: overwriteInput.value,
+            onChange: (e: Event) => { overwriteInput.value = (e.target as HTMLInputElement).checked },
+          }),
+          h('span', { style: 'margin-left:6px;' }, '覆盖同名文件'),
+        ]),
+      ]),
+      '传输文件到设备',
+      { confirmButtonText: '选择文件…', cancelButtonText: '取消' },
+    )
+  } catch {
+    return // 用户取消，不写回记忆
+  }
+  const targetDir = dirInput.value
   if (!targetDir.startsWith('/')) {
     ElMessage.warning('目录必须是绝对路径（以 / 开头）')
     return
@@ -64,9 +84,12 @@ async function handleUploadFiles() {
   try {
     await api.set_remembered_path(UPLOAD_TARGET_DIR_KEY, targetDir)
   } catch { /* 记忆失败不阻塞上传 */ }
+  try {
+    await api.set_remembered_path(UPLOAD_OVERWRITE_KEY, overwriteInput.value ? '1' : '0')
+  } catch { /* 记忆失败不阻塞上传 */ }
   uploading.value = true
   try {
-    const res = await api.upload_files(props.device.id, targetDir)
+    const res = await api.upload_files(props.device.id, targetDir, overwriteInput.value)
     if (res.cancelled) return
     if (res.reason) {
       ElMessage.error(res.reason)
