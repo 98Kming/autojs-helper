@@ -83,12 +83,12 @@ declare global {
         }>
 
         // 发送到设备
-        send_image_to_device: (device_id: string, img_id: string, target_dir: string) => Promise<{
+        send_image_to_device: (device_id: string, img_id: string, target_dir: string, overwrite?: boolean) => Promise<{
           device_id: string; success: boolean; path?: string | null; error?: string | null
         }>
 
         // 文件传输（PC→设备）
-        upload_files: (device_id: string, target_dir: string) => Promise<{
+        upload_files: (device_id: string, target_dir: string, overwrite?: boolean) => Promise<{
           success: boolean; cancelled: boolean; reason?: string | null;
           results?: { name: string; size: number; path: string | null; error: string | null }[]
         }>
