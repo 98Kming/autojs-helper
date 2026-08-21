@@ -484,7 +484,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, h } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDevices } from '@/composables/useDevices'
 import { parseHex, applyInRangeToPixelData, intervalToRange, type RGB } from '@/utils/imageRange'
@@ -1229,6 +1229,10 @@ async function batchDownload() {
 
 // ---- 发送到设备 ----
 const SEND_TARGET_DIR_KEY = 'send-image-target-dir'
+const SEND_OVERWRITE_KEY = 'image-send-overwrite'
+// 弹窗内受控状态（VNode 绑定，无法用 v-model）
+const sendDirInput = ref('')
+const sendOverwriteInput = ref(false)
 
 async function sendImagesToDevices(ids: string[]) {
   if (ids.length === 0) return
@@ -1240,32 +1244,51 @@ async function sendImagesToDevices(ids: string[]) {
   const api = window.pywebview?.api
   if (!api) { ElMessage.info('发送功能需要 pywebview 环境'); return }
 
-  let targetDir = '/sdcard/AutoJS6/images'
   try {
-    const remembered = await api.get_remembered_path(SEND_TARGET_DIR_KEY)
-    targetDir = remembered?.value || '/sdcard/AutoJS6/images'
-  } catch { /* 读取失败用默认目录 */ }
-  try {
-    const { value } = await ElMessageBox.prompt(
-      '输入设备端目标目录（绝对路径）：',
-      '发送到设备',
-      {
-        inputValue: targetDir,
-        confirmButtonText: '发送',
-        cancelButtonText: '取消',
-      }
-    )
-    targetDir = value
+    const [dir, overwrite] = await Promise.all([
+      api.get_remembered_path(SEND_TARGET_DIR_KEY),
+      api.get_remembered_path(SEND_OVERWRITE_KEY),
+    ])
+    sendDirInput.value = dir?.value || '/sdcard/AutoJS6/images'
+    sendOverwriteInput.value = overwrite?.value === '1'
   } catch {
-    return // 用户取消
+    // 读取失败用默认目录与默认不覆盖
+    sendDirInput.value = '/sdcard/AutoJS6/images'
+    sendOverwriteInput.value = false
   }
+  try {
+    await ElMessageBox.confirm(
+      h('div', { class: 'send-dialog' }, [
+        h('input', {
+          value: sendDirInput.value,
+          onInput: (e: Event) => { sendDirInput.value = (e.target as HTMLInputElement).value },
+        }),
+        h('label', { style: 'display:flex;align-items:center;margin-top:8px;' }, [
+          h('input', {
+            type: 'checkbox',
+            checked: sendOverwriteInput.value,
+            onChange: (e: Event) => { sendOverwriteInput.value = (e.target as HTMLInputElement).checked },
+          }),
+          h('span', { style: 'margin-left:6px;' }, '覆盖同名文件'),
+        ]),
+      ]),
+      '发送到设备',
+      { confirmButtonText: '发送', cancelButtonText: '取消' },
+    )
+  } catch {
+    return // 用户取消，不写回记忆
+  }
+  const targetDir = sendDirInput.value
   if (!targetDir.startsWith('/')) {
     ElMessage.warning('目录必须是绝对路径（以 / 开头）')
     return
   }
-  // 记住本次目录，下次发送时作为 prompt 默认值
+  // 记住本次目录与覆盖选择，下次发送时作为弹窗默认值
   try {
     await api.set_remembered_path(SEND_TARGET_DIR_KEY, targetDir)
+  } catch { /* 记忆失败不阻塞发送 */ }
+  try {
+    await api.set_remembered_path(SEND_OVERWRITE_KEY, sendOverwriteInput.value ? '1' : '0')
   } catch { /* 记忆失败不阻塞发送 */ }
 
   const total = ids.length * deviceIds.length
@@ -1273,7 +1296,7 @@ async function sendImagesToDevices(ids: string[]) {
   try {
     for (const imgId of ids) {
       const results = await Promise.all(deviceIds.map(device_id =>
-        api.send_image_to_device(device_id, imgId, targetDir)
+        api.send_image_to_device(device_id, imgId, targetDir, sendOverwriteInput.value)
       ))
       for (const r of results) {
         if (r.success) {

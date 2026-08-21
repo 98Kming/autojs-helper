@@ -647,194 +647,156 @@ describe('ImageModule - 按住看原图 - 空格快捷键', () => {
 
 describe('ImageModule - 发送到设备', () => {
   afterEach(() => {
-    // 还原 ElMessageBox.prompt 的 spy，避免影响其他用例
+    // 还原 ElMessageBox.confirm 的 spy，避免影响其他用例
     vi.restoreAllMocks()
   })
 
-  it('批量发送：勾选设备后向 send_image_to_device 透传参数并汇总提示', async () => {
-    // 勾选设备（selectedIds 由 devices 的 selected 字段推导）
+  // 按 key 返回记忆值：get_remembered_path 是通用 key-value 存储
+  function memoryMock(entries: Record<string, string | null>) {
+    return vi.fn().mockImplementation((key: string) =>
+      Promise.resolve({ key, value: entries[key] ?? null }))
+  }
+
+  // 勾选一台设备 + 选中一张图 + 点击「发送到设备」
+  async function setupSend(wrapper: ReturnType<typeof mount>) {
     useDevices().devices.value = [{
       id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
       latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
       reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
     }]
+    await new Promise(r => setTimeout(r, 50))
+    await nextTick()
+    const table = wrapper.findComponent({ ref: 'tableRef' })
+    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
+    await nextTick()
+    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
+    await sendBtn.trigger('click')
+    await flushPromises()
+  }
 
-    // mock 目录输入弹窗（组件会 await prompt 的结果）
-    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
-      .mockResolvedValue({ value: '/sdcard/test' } as any)
+  it('批量发送：勾选设备后向 send_image_to_device 透传参数并汇总提示', async () => {
+    // mock 目录弹窗（组件会 await confirm 的结果）
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
     const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
     ;(window as any).pywebview.api.send_image_to_device = sendMock
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
+    await setupSend(wrapper)
 
-    // 选中一张图片，批量操作栏出现
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
-
-    // 触发「发送到设备」
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
-
-    // prompt 弹窗请求目标目录，随后透传 device_id / img_id / target_dir
-    expect(promptSpy).toHaveBeenCalled()
-    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/test')
+    expect(confirmSpy).toHaveBeenCalled()
+    // 透传 device_id / img_id / target_dir / overwrite(false 默认不覆盖)
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/AutoJS6/images', false)
     // 汇总提示按传输份数计数（1 张 × 1 台 = 1 份）
     expect(document.body.textContent).toContain('已发送 1/1 份到设备')
   })
 
-  it('prompt 默认值使用 get_remembered_path 返回的目录', async () => {
-    ;(window as any).pywebview.api.get_remembered_path = vi.fn()
-      .mockResolvedValue({ key: 'send-image-target-dir', value: '/sdcard/mem' })
-    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
-      .mockResolvedValue({ value: '/sdcard/mem' } as any)
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
+  it('记忆目录作为默认值透传', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = memoryMock({ 'send-image-target-dir': '/sdcard/mem' })
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
+    await setupSend(wrapper)
 
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
-
-    expect(promptSpy).toHaveBeenCalledWith(
-      expect.any(String), expect.any(String),
-      expect.objectContaining({ inputValue: '/sdcard/mem' })
-    )
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/mem', false)
   })
 
-  it('get_remembered_path 无值时 prompt 默认 /sdcard/AutoJS6/images', async () => {
-    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
-      .mockResolvedValue({ value: '/sdcard/AutoJS6/images' } as any)
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
+  it('无记忆时默认 /sdcard/AutoJS6/images', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
+    await setupSend(wrapper)
 
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
-
-    expect(promptSpy).toHaveBeenCalledWith(
-      expect.any(String), expect.any(String),
-      expect.objectContaining({ inputValue: '/sdcard/AutoJS6/images' })
-    )
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/AutoJS6/images', false)
   })
 
-  it('确认目录后调用 set_remembered_path', async () => {
-    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+  it('确认后调用 set_remembered_path 写目录与覆盖选择', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = memoryMock({ 'send-image-target-dir': '/sdcard/test' })
     const setMock = (window as any).pywebview.api.set_remembered_path
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
-
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
+    await setupSend(wrapper)
 
     expect(setMock).toHaveBeenCalledWith('send-image-target-dir', '/sdcard/test')
+    expect(setMock).toHaveBeenCalledWith('image-send-overwrite', '0')
   })
 
   it('非法目录不调用 set_remembered_path', async () => {
-    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: 'sdcard' } as any)
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = memoryMock({ 'send-image-target-dir': 'sdcard' })
     const setMock = (window as any).pywebview.api.set_remembered_path
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
-
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
+    await setupSend(wrapper)
 
     expect(setMock).not.toHaveBeenCalled()
   })
 
-  it('get_remembered_path 失败时 prompt 用默认目录', async () => {
-    ;(window as any).pywebview.api.get_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
-    const promptSpy = vi.spyOn(ElMessageBox, 'prompt')
-      .mockResolvedValue({ value: '/sdcard/AutoJS6/images' } as any)
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
+  it('记忆覆盖=1 时透传 overwrite=true 并写回 1', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = memoryMock({
+      'send-image-target-dir': '/sdcard/test',
+      'image-send-overwrite': '1',
+    })
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
+    const setMock = (window as any).pywebview.api.set_remembered_path
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
+    await setupSend(wrapper)
 
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/test', true)
+    expect(setMock).toHaveBeenCalledWith('image-send-overwrite', '1')
+  })
 
-    expect(promptSpy).toHaveBeenCalledWith(
-      expect.any(String), expect.any(String),
-      expect.objectContaining({ inputValue: '/sdcard/AutoJS6/images' })
-    )
+  it('get_remembered_path 失败时用默认目录与默认不覆盖', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await setupSend(wrapper)
+
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/AutoJS6/images', false)
   })
 
   it('set_remembered_path 失败不阻塞发送', async () => {
-    vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '/sdcard/test' } as any)
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as any)
+    ;(window as any).pywebview.api.get_remembered_path = memoryMock({ 'send-image-target-dir': '/sdcard/test' })
     ;(window as any).pywebview.api.set_remembered_path = vi.fn().mockRejectedValue(new Error('db error'))
-    const sendMock = (window as any).pywebview.api.send_image_to_device
-    useDevices().devices.value = [{
-      id: 'dev1', name: 'dev1', ip: '1.1.1.1', port: 9319, status: 'online',
-      latency: null, resolution: null, autojsVersion: null, onlineDuration: null,
-      reconnectRetry: 0, reconnectMax: 10, autoReconnect: true, selected: true,
-    }]
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
 
     const wrapper = mount(ImageModule, { attachTo: document.body })
-    await new Promise(r => setTimeout(r, 50))
-    await nextTick()
-    const table = wrapper.findComponent({ ref: 'tableRef' })
-    await table.vm.$emit('selection-change', [{ id: '1', name: 'a.png' }])
-    await nextTick()
-
-    const sendBtn = wrapper.findAll('button').find(b => b.text().includes('发送到设备'))!
-    await sendBtn.trigger('click')
-    await flushPromises()
+    await setupSend(wrapper)
 
     expect(sendMock).toHaveBeenCalled()
+  })
+
+  it('真实弹窗交互：勾选「覆盖同名文件」后确认，透传 overwrite=true', async () => {
+    const sendMock = vi.fn().mockResolvedValue({ device_id: 'dev1', success: true, path: null, error: null })
+    ;(window as any).pywebview.api.send_image_to_device = sendMock
+
+    const wrapper = mount(ImageModule, { attachTo: document.body })
+    await setupSend(wrapper) // 此时 confirm 未被 spy，真实渲染
+    // Element Plus MessageBox 同步挂载到 document.body
+    const checkbox = document.querySelector('.el-message-box input[type="checkbox"]') as HTMLInputElement
+    expect(checkbox).not.toBeNull()
+    checkbox.checked = true
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }))
+    const confirmBtn = document.querySelector('.el-message-box__btns .el-button--primary') as HTMLButtonElement
+    confirmBtn.click()
+    await flushPromises()
+
+    expect(sendMock).toHaveBeenCalledWith('dev1', '1', '/sdcard/AutoJS6/images', true)
+    // 清理弹窗残留 DOM（关闭动画依赖 rAF，jsdom 下可能延迟）
+    document.querySelector('.el-message-box')?.remove()
+    document.querySelector('.el-overlay')?.remove()
   })
 })
 
